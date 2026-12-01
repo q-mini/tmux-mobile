@@ -14,9 +14,31 @@ from .agent_commands import model_command_ready,claude_status
 from aiohttp import web
 
 SEP = '\t'
-FIELDS = ['session_id', 'session_name', 'session_windows', 'session_attached', 'window_id', 'window_index', 'window_name', 'window_active', 'pane_id', 'pane_index', 'pane_title', 'pane_current_command', 'pane_current_path', 'pane_width', 'pane_height', 'pane_active', 'pane_dead', 'window_width', 'window_height', 'status', 'window_zoomed_flag', 'history_size', 'pane_pid', 'pane_left', 'pane_top']
+FIELDS = ['session_id', 'session_name', 'session_windows', 'session_attached', 'window_id', 'window_index', 'window_name', 'window_active', 'pane_id', 'pane_index', 'pane_title', 'pane_current_command', 'pane_current_path', 'pane_width', 'pane_height', 'pane_active', 'pane_dead', 'window_width', 'window_height', 'status', 'window_zoomed_flag', 'history_size', 'pane_pid', 'pane_left', 'pane_top', 'alternate_on']
 KEYS = {'escape': 'Escape', 'tab': 'Tab', 'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'enter': 'Enter', 'interrupt': 'C-c', 'backspace': 'BSpace', 'delete': 'DC', 'home': 'Home', 'end': 'End'}
 INTERACTION_KEYS = {key: KEYS[key] for key in ['escape', 'tab', 'up', 'down', 'left', 'right', 'enter']}
+# Keys a dialog may advertise in its own hints; anything else must be one printable key or Ctrl+letter.
+HINT_KEYS = {**KEYS, 'btab': 'BTab', 'space': 'Space', 'pageup': 'PPage', 'pagedown': 'NPage'}
+# One tmux call reads the screen and where its cursor and mouse mode are.
+CURSOR_FORMAT = '#{cursor_x} #{cursor_y} #{pane_height} #{mouse_any_flag}:#{mouse_button_flag}:#{mouse_standard_flag}'
+
+
+def hint_key(key):
+    if key in HINT_KEYS:
+        return HINT_KEYS[key]
+    if re.fullmatch(r'C-[a-z]|[A-Za-z0-9?/:]', key):
+        return key
+    raise web.HTTPBadRequest(text='지원하지 않는 질문 조작이에요.')
+
+
+def with_cursor(output):
+    """Split `capture-pane ; display-message` output into screen text and (x, y, rows), mouse."""
+    text = output.decode('utf-8', errors='replace')
+    head, _, last = text.rstrip('\n').rpartition('\n')
+    match = re.fullmatch(r'(\d+) (\d+) (\d+) ([01]:[01]:[01])', last)
+    if not match:
+        return text, None, False
+    return head + '\n', (int(match[1]), int(match[2]), int(match[3])), '1' in match[4].split(':')
 ANSI_ESCAPE = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-2A-Z]|[@-_])')
 
 
@@ -91,6 +113,7 @@ class Workspace:
                 'dead': item['pane_dead'] == '1',
                 'history_size': int(item['history_size']),
                 'pid': int(item['pane_pid']),
+                'alternate': item['alternate_on'] == '1',
             })
         result = list(sessions.values())
         for session in result:
@@ -150,8 +173,16 @@ class Workspace:
         pane = await self.pane(pid)
         now = time.monotonic()
         previous = self.snapshots.get(pid)
-        if previous is None or now - previous['captured'] > 0.65 or previous.get('history') != history or previous.get('grid') != grid:
-            output, _, _ = await self.command('capture-pane', '-p', '-e', *([] if grid else ['-J']), '-t', pid, '-S', '-' + str(history), '-E', '-1' if grid else '-')
+        # Full-screen programs such as vim draw a fixed grid with no scrollback.
+        fullscreen = bool(pane.get('alternate')) and not grid
+        if previous is None or now - previous['captured'] > 0.65 or previous.get('history') != history or previous.get('grid') != grid or previous.get('fullscreen') != fullscreen:
+            cursor = None
+            if fullscreen:
+                output, _, _ = await self.command('capture-pane', '-p', '-e', '-t', pid, ';', 'display-message', '-p', '-t', pid, CURSOR_FORMAT)
+                screen, cursor, _ = with_cursor(output)
+                output = screen.encode()
+            else:
+                output, _, _ = await self.command('capture-pane', '-p', '-e', *([] if grid else ['-J']), '-t', pid, '-S', '-' + str(history), '-E', '-1' if grid else '-')
             if grid and not pane.get('history_size', 0):
                 output = b''
             byte_limit = 4 * 1024 * 1024
@@ -159,18 +190,20 @@ class Workspace:
             ansi = output[-byte_limit:].decode('utf-8', errors='replace').rstrip('\n')
             text = ANSI_ESCAPE.sub('', ansi)
             text = '\n'.join(line.rstrip() for line in text.splitlines()).rstrip()
-            version = hashlib.sha256(ansi.encode()).hexdigest()[:20]
+            version = hashlib.sha256((ansi + repr(cursor)).encode()).hexdigest()[:20]
             changed_at = time.time() if previous is None or version != previous['version'] else previous['changed_at']
             previous = {'captured': now, 'text': text, 'ansi': ansi, 'version': version, 'changed_at': changed_at,
-                        'history': history, 'grid': grid, 'clipped': clipped}
+                        'history': history, 'grid': grid, 'clipped': clipped, 'fullscreen': fullscreen,
+                        'screen': {'cursor': list(cursor[:2]) if cursor else None, 'cols': pane.get('width'), 'rows': pane.get('height')} if fullscreen else None}
             self.snapshots[pid] = previous
             if len(self.snapshots) > 64:
                 oldest = min(self.snapshots, key=lambda item: self.snapshots[item]['captured'])
                 self.snapshots.pop(oldest, None)
         changed = known != previous['version']
-        more = pane.get('history_size', 0) > history and history < 100000 and not previous['clipped']
+        more = pane.get('history_size', 0) > history and history < 100000 and not previous['clipped'] and not fullscreen
         return {'pane': pane, 'version': previous['version'], 'changed': changed, 'changed_at': previous['changed_at'],
                 'history': history, 'history_more': more, 'history_clipped': previous['clipped'],
+                **({'screen': previous['screen']} if previous.get('screen') else {}),
                 **({'text': previous['text'], 'ansi': previous['ansi']} if changed else {})}
 
     async def conversation(self, pid, before='', known=''):
@@ -200,13 +233,13 @@ class Workspace:
 
     async def interaction(self, pid, grid=False):
         pane = await self.pane(pid, fresh=grid)
-        output, _, _ = await self.command('capture-pane', '-p', '-e', *([] if grid else ['-J']), '-t', pid)
-        frame = dialog(output.decode('utf-8', errors='replace'), positions=grid)
+        output, _, _ = await self.command('capture-pane', '-p', '-e', *([] if grid else ['-J']), '-t', pid, ';', 'display-message', '-p', '-t', pid, CURSOR_FORMAT)
+        screen, cursor, mouse = with_cursor(output)
+        frame = dialog(screen, positions=grid, cursor=cursor)
         if frame is not None:
             if grid:
                 frame['grid'] = {'cols': pane['width'], 'rows': pane['height']}
-                flags, _, _ = await self.command('display-message', '-p', '-t', pid, '#{mouse_any_flag}:#{mouse_button_flag}:#{mouse_standard_flag}')
-                frame['mouse'] = '1' in flags.decode().strip().split(':')
+                frame['mouse'] = mouse
             identity = repr((self.interaction_salt, pid, pane.get('pid'), frame))
             frame['token'] = hashlib.sha256(identity.encode()).hexdigest()[:32]
         return frame
@@ -275,8 +308,8 @@ class Workspace:
         key = payload.get('key')
         submit = payload.get('submit', True)
         choice, token = payload.get('choice'), payload.get('token')
-        answer = payload.get('answer')
-        if answer is not None and kind not in {'interaction', 'async_question'}:
+        answer, note = payload.get('answer'), payload.get('note')
+        if (answer is not None or note is not None) and kind not in {'interaction', 'async_question'}:
             raise web.HTTPBadRequest(text='질문 화면에서 직접 답변해 주세요.')
         if kind == 'raw':
             if not isinstance(text, str) or not text or len(text.encode('utf-8')) > 4096:
@@ -311,14 +344,18 @@ class Workspace:
             elif kind == 'send_now':
                 if choice is not None or key is not None:
                     raise web.HTTPBadRequest(text='대기 메시지 전송 요청을 확인해 주세요.')
-            elif answer is not None:
-                if choice is not None or key is not None or not isinstance(answer, str) or not answer.strip() or len(answer.encode()) > 32000 or any(ord(c) < 32 and c not in '\n\t' for c in answer) or '\x7f' in answer:
+            elif answer is not None or note is not None:
+                # A note amends the chosen permission answer; an answer fills a question or input field.
+                value = answer if note is None else note
+                if answer is not None and note is not None or (choice is not None) != (note is not None) or key is not None or not isinstance(value, str) or not value.strip() or len(value.encode()) > 32000 or any(ord(c) < 32 and c not in '\n\t' for c in value) or '\x7f' in value:
                     raise web.HTTPBadRequest(text='직접 답변 내용을 32KB 이내로 입력해 주세요.')
-                text, submit = answer, True
-            elif choice is not None:
-                if type(choice) is not int or not 1 <= choice <= 30 or key is not None:
+                if note is not None and (type(choice) is not int or not 1 <= choice <= 60):
                     raise web.HTTPBadRequest(text='잘못된 선택지예요.')
-            elif not isinstance(key, str) or key not in INTERACTION_KEYS:
+                text, submit = value, True
+            elif choice is not None:
+                if type(choice) is not int or not 1 <= choice <= 60 or key is not None:
+                    raise web.HTTPBadRequest(text='잘못된 선택지예요.')
+            elif not isinstance(key, str) or not re.fullmatch(r'[a-z]{2,9}|C-[a-z]|[A-Za-z0-9?/:]', key):
                 raise web.HTTPBadRequest(text='지원하지 않는 질문 조작이에요.')
         elif kind != 'key' or not isinstance(key, str) or key not in KEYS:
             raise web.HTTPBadRequest(text='지원하지 않는 키예요.')
@@ -393,7 +430,12 @@ class Workspace:
                 if not frame or frame['token'] != token:
                     raise web.HTTPConflict(text='질문 화면이 바뀌었어요. 새 선택지를 확인해 주세요.')
                 if answer is not None:
-                    if frame['kind'] == 'input' and frame.get('input_empty'):
+                    if frame['kind'] == 'panel' and frame.get('input'):
+                        # Paths, searches and sign-in codes are single lines; filters do not press Enter.
+                        if '\n' in answer:
+                            raise web.HTTPBadRequest(text='한 줄로 입력해 주세요.')
+                        submit = bool(frame['input'].get('submit'))
+                    elif frame['kind'] == 'input' and frame.get('input_empty'):
                         pass
                     elif frame.get('custom_choice') is not None and frame['selected'] is not None:
                         target = next(i for i,item in enumerate(frame['options']) if item['number'] == frame['custom_choice'])
@@ -406,19 +448,41 @@ class Workspace:
                             raise web.HTTPConflict(text='직접 답변 입력 위치가 바뀌었어요. 다시 확인해 주세요.')
                     else:
                         raise web.HTTPConflict(text='원본 터미널의 작성 중인 답변을 보존했습니다. 입력 위치를 확인해 주세요.')
+                elif choice is not None and frame.get('hotkeys'):
+                    option = next((item for item in frame['options'] if item['number'] == choice), None)
+                    if option is None or note is not None:
+                        raise web.HTTPConflict(text='현재 선택지를 확인할 수 없어요. 질문을 다시 불러와 주세요.')
+                    interaction_keys = [hint_key(option['hotkey'])]
+                elif choice is not None and frame.get('generic'):
+                    target = next((i for i, item in enumerate(frame['options']) if item['number'] == choice), None)
+                    if target is None or frame['selected'] is None or note is not None:
+                        raise web.HTTPConflict(text='현재 선택 위치를 확인할 수 없어요. 질문을 다시 불러와 주세요.')
+                    await self.navigate(pid, frame, target)
+                    interaction_keys = ['Space' if frame['kind'] == 'multi' else frame.get('select_key', 'Enter')]
                 elif choice is not None:
                     selected = frame['selected']
                     target = next((i for i, item in enumerate(frame['options']) if item['number'] == choice), None)
                     if target is None and choice == frame.get('chat_choice'):
-                        target = len(frame['options'])
-                    if selected is None or target is None:
+                        # A multi-select Submit row sits between the choices and "Chat about this".
+                        target = len(frame['options']) + (1 if frame.get('submit_row') else 0)
+                    if selected is None or target is None or note is not None and (not frame.get('amend') or target >= len(frame['options'])):
                         raise web.HTTPConflict(text='현재 선택 위치를 확인할 수 없어요. 질문을 다시 불러와 주세요.')
                     distance = (frame['options'][target]['number'] - frame['options'][selected]['number']
                                 if frame.get('purpose') == 'model' else target - selected)
                     forward,backward=('Right','Left') if frame.get('navigation_axis')=='horizontal' else ('Down','Up')
-                    interaction_keys = [forward if distance > 0 else backward] * abs(distance) + ['Space' if frame['kind'] == 'multi' else frame.get('select_key', 'Enter')]
-                else:
+                    # Tab turns the chosen permission answer into a field for the note pasted below.
+                    interaction_keys = [forward if distance > 0 else backward] * abs(distance) + ['Tab' if note is not None else 'Space' if frame['kind'] == 'multi' else frame.get('select_key', 'Enter')]
+                elif key == 'submit':
+                    if not frame.get('submit_row') or frame['selected'] is None:
+                        raise web.HTTPConflict(text='제출 위치를 확인할 수 없어요. 질문을 다시 불러와 주세요.')
+                    distance = len(frame['options']) - frame['selected']
+                    interaction_keys = [('Down' if distance > 0 else 'Up')] * abs(distance) + ['Enter']
+                elif key in INTERACTION_KEYS:
                     interaction_keys = [INTERACTION_KEYS[key]]
+                elif key in {item['key'] for item in frame.get('keys', [])}:
+                    interaction_keys = [hint_key(key)]
+                else:
+                    raise web.HTTPConflict(text='이 화면에서 쓸 수 없는 키예요. 화면을 다시 불러와 주세요.')
             result = {'ok': False, 'pasted': False, 'submitted': False, 'pane_id': pid, 'request_id': request_id}
             # Keep the receipt even if a later step fails: retries must not paste twice.
             self.receipts[receipt_key] = {'time': now, 'fingerprint': fingerprint, 'result': result}
@@ -431,9 +495,12 @@ class Workspace:
             elif kind=='agent_command' and payload['command'] in {'mode','login-key'}:
                 await self.command('send-keys','-t',pid,'BTab' if payload['command']=='mode' else INTERACTION_KEYS[key])
                 result['submitted']=True
-            elif kind in {'text', 'agent_command', 'async_question'} or answer is not None:
+            elif kind in {'text', 'agent_command', 'async_question'} or answer is not None or note is not None:
                 buffer = 'mobile-' + secrets.token_hex(12)
                 try:
+                    if note is not None:
+                        await self.command('send-keys', '-t', pid, *interaction_keys)
+                        await asyncio.sleep(.15)
                     await self.command('load-buffer', '-b', buffer, '-', data=text.encode('utf-8'))
                     await self.command('paste-buffer', '-d', '-p', '-b', buffer, '-t', pid)
                     result['pasted'] = True
@@ -452,7 +519,31 @@ class Workspace:
                     result['submitted'] = True
                 except web.HTTPException:
                     result['error'] = '키 전송 결과를 확인할 수 없어요. 화면을 확인해 주세요.'
-            needs_paste=kind in {'text','async_question'} or kind=='agent_command' and payload['command'] not in {'mode','login-key'} or answer is not None
+            needs_paste=kind in {'text','async_question'} or kind=='agent_command' and payload['command'] not in {'mode','login-key'} or answer is not None or note is not None
             result['ok'] = result['pasted'] and (not submit or result['submitted']) if needs_paste else result['submitted']
             self.snapshots.pop(pid, None)
             return dict(result, duplicate=False)
+
+    async def navigate(self, pid, frame, target):
+        """Move a generic picker's cursor onto `target`, re-reading the screen after each move.
+
+        Unknown TUIs may skip section headers or scroll, so arrow counts alone cannot be trusted."""
+        want = frame['options'][target]['label']
+        current = frame
+        for _ in range(4):
+            labels = [item['label'] for item in current['options']]
+            selected = current['selected']
+            if selected is None or current['title'] != frame['title']:
+                break
+            if selected < len(labels) and labels[selected] == want and (labels.count(want) == 1 or selected == target):
+                return
+            index = target if target < len(labels) and labels[target] == want else labels.index(want) if want in labels else None
+            if index is None:
+                break
+            distance = index - selected
+            await self.command('send-keys', '-t', pid, *(['Down' if distance > 0 else 'Up'] * abs(distance)))
+            await asyncio.sleep(.15)
+            current = await self.interaction(pid)
+            if not current:
+                break
+        raise web.HTTPConflict(text='선택지로 커서를 옮기지 못했어요. 원본 터미널을 확인해 주세요.')

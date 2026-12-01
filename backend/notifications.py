@@ -136,7 +136,8 @@ class Notifications:
 
     async def observe(self, session, pane, frame):
         target = pane['id']
-        if not frame:
+        # Menus the user opened (pickers, panels, vim prompts, sign-in) need no alert.
+        if not frame or frame.get('notify') is False:
             misses = self.missing.get(target, 0) + 1
             self.missing[target] = min(misses, 2)
             if misses >= 2 and target in self.active:

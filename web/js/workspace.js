@@ -25,6 +25,7 @@ let pendingReader=null,historyLoading=false,readerMore=false,readerRenderedAnsi=
 const readerHistory=new Map();
 const conversationReader=new ConversationReader(api);
 const questionPanel=new QuestionPanel({area:$('reader-interaction'),fetch:api,send:sendPane,notice,context:()=>conversationReader.state(false).messages,changed:()=>{if(mode==='reader'&&paneId)startReader();}});
+const screenKeys=new ScreenKeys({bar:$('screen-keys'),input:$('message'),api,send:sendPane,notice,refresh:()=>{if(mode==='reader'&&paneId)startReader();}});
 const agentControls=new AgentControls({form:$('compose-form'),input:$('message'),fetch:api,send:sendPane,notice,changed:()=>{if(mode==='reader'&&paneId)startReader();}});
 const deliveryPanel=new PendingDelivery({form:$('compose-form'),fetch:api,send:sendPane,notice,changed:pending=>{if([qLangWorkspace.t('보냄'),qLangWorkspace.t('전달 대기')].includes($('send-state').textContent))$('send-state').textContent=pending?qLangWorkspace.t('전달 대기'):qLangWorkspace.t('보냄');}});
 const notificationCenter=new TmuxNotifications({api,notice,openTarget:async item=>{
@@ -260,7 +261,7 @@ function renderTask(){
 }
 function choosePane(id,poll=true){
   if(id===paneId)return;if(paneId)drafts.set(paneId,$('message').value);
-  directInput.select();stopReader();paneId=id;readerVersion='';readerText='';readerRenderedAnsi=null;pendingReader=null;readerMore=false;historyLoading=false;readerAutoLoads=0;follow=true;terminalTouch.select(id);conversationReader.select(id);questionPanel.select(id);deliveryPanel.select(id);$('reader-live-status').hidden=true;delete $('reader-card').dataset.agent;$('load-history').hidden=true;$('new-output').hidden=true;$('message').value=drafts.get(id)||'';$('send-state').textContent='';
+  directInput.select();stopReader();paneId=id;readerVersion='';readerText='';readerRenderedAnsi=null;pendingReader=null;readerMore=false;historyLoading=false;readerAutoLoads=0;follow=true;terminalTouch.select(id);conversationReader.select(id);questionPanel.select(id);deliveryPanel.select(id);screenKeys.update(null);$('reader-live-status').hidden=true;delete $('reader-card').dataset.agent;$('load-history').hidden=true;$('new-output').hidden=true;$('message').value=drafts.get(id)||'';$('send-state').textContent='';
   const remembered=stored('tmux-last-panes',{});remembered[sessionId]=id;localStorage.setItem('tmux-last-panes',JSON.stringify(remembered));
   agentControls.select(id);
   $('reader-content').replaceChildren(element('p',qLangWorkspace.t('최근 출력을 불러오고 있어요.'),'empty'));renderTask();
@@ -298,14 +299,15 @@ function restoreReaderAnchor(anchor,before,height){
   if(block)area.scrollTop+=block.getBoundingClientRect().top-area.getBoundingClientRect().top-anchor.top;
   else area.scrollTop=before+area.scrollHeight-height;
 }
-function renderOutput(text,ansi=text,prepend=false,messages=null){
-  const displayAnsi=messages?null:TmuxReader.withoutCodexFooter(ansi);
+function renderOutput(text,ansi=text,prepend=false,messages=null,screen=null){
+  // A full-screen program's view changes when only its cursor moves.
+  const displayAnsi=messages?null:screen?ansi+'\0'+screen.cursor:TmuxReader.withoutCodexFooter(ansi);
   if(!prepend&&!messages&&displayAnsi===readerRenderedAnsi){readerText=text;pendingReader=null;$('new-output').hidden=true;return;}
   const area=$('reader-scroll'),before=area.scrollTop,height=area.scrollHeight,anchor=!follow?readerAnchor():null;
-  if(!follow&&!prepend){pendingReader={text,ansi,messages};$('new-output').hidden=false;return;}
+  if(!follow&&!prepend&&!screen){pendingReader={text,ansi,messages};$('new-output').hidden=false;return;}
   if(prepend)$('load-history').hidden=!readerMore;
   const open=new Set([...$('reader-content').querySelectorAll('details[open]')].map(node=>node.dataset.readerKey));readerText=text;
-  const content=messages?TmuxReader.renderMessages(messages,isOutputMeta):TmuxReader.render(ansi,isOutputMeta);readerRenderedAnsi=displayAnsi;readerMessages=messages;
+  const content=messages?TmuxReader.renderMessages(messages,isOutputMeta):screen?TmuxReader.renderScreen(ansi,screen):TmuxReader.render(ansi,isOutputMeta);readerRenderedAnsi=displayAnsi;readerMessages=messages;
   $('reader-content').replaceChildren(content.childNodes.length?content:element('p',qLangWorkspace.t('아직 출력이 없어요.'),'empty'));
   for(const node of $('reader-content').querySelectorAll('details'))if(open.has(node.dataset.readerKey))node.open=true;
   TmuxReader.fitTables($('reader-content'));
@@ -340,7 +342,7 @@ async function pollReader(generation){
     if(generation!==readerGeneration||paneId!==target)return;
     if(native&&!native.status_only){
       readerVersion='';
-      renderLiveStatus(native.source||'claude',native.source==='codex'?native.usage_status:native.status_lines||[]);
+      renderLiveStatus(native.source||'claude',native.source==='codex'?native.usage_status:native.status_lines||[]);screenKeys.update(null);
       if(!historyLoading){readerMore=native.history_more;$('load-history').hidden=!readerMore;const questionChanged=JSON.stringify((readerMessages||[]).filter(m=>m.question).map(m=>m.question))!==JSON.stringify(native.messages.filter(m=>m.question).map(m=>m.question));if(native.changed||readerText!==native.text){renderOutput(native.text,native.text,questionChanged,native.messages);if(native.source==='claude'&&!native.messages.length)$('reader-content').replaceChildren(element('p',qLangWorkspace.t('Claude에 연결됐어요. 아래에서 대화를 시작하세요.'),'empty'));}}
       lastChangeLabel=()=>(native.source==='codex'?qLangWorkspace.t('Codex 대화 기록'):qLangWorkspace.t('Claude 대화 기록'))+' · '+new Date(native.changed_at*1000).toLocaleTimeString(qLangWorkspace.locale,{hour:'2-digit',minute:'2-digit',second:'2-digit'});$('last-change').textContent=lastChangeLabel();status(qLangWorkspace.t('실시간 연결'),true);
     }else{
@@ -350,7 +352,9 @@ async function pollReader(generation){
     if(native?.usage_status||typeof data.text==='string')renderLiveStatus(usage?'codex':'',usage);
     if(!historyLoading&&history===(readerHistory.get(target)||800)){
       readerMore=data.history_more;$('load-history').hidden=!readerMore;
-      if(data.changed){readerVersion=data.version;renderOutput(data.text,data.ansi??data.text);}
+      if(data.changed){readerVersion=data.version;renderOutput(data.text,data.ansi??data.text,false,null,data.screen||null);}
+      // A prompt panel takes single keys itself (vim's [O]pen…), so the key bar steps aside.
+      screenKeys.update(questionPanel.frame?null:selectedPane(),data.text??readerText,data.screen);
     }
     lastChangeLabel=()=>qLangWorkspace.t('최근 변경 ')+new Date(data.changed_at*1000).toLocaleTimeString(qLangWorkspace.locale,{hour:'2-digit',minute:'2-digit',second:'2-digit'});$('last-change').textContent=lastChangeLabel();status(qLangWorkspace.t('실시간 연결'),true);
     }
@@ -512,13 +516,16 @@ async function terminalTap(point){
   try{const data=await api('/api/panes/'+encodeURIComponent(pane.id)+'/interaction?grid=1'),frame=data.interaction;
     if(source!==sessionId||generation!==terminalGeneration||mode!=='terminal'||cols!==terminal.cols||rows!==terminal.rows)return;
     if(frame){if(frame.grid.cols!==pane.width||frame.grid.rows!==pane.height)return;
-      if(frame.mouse){click();return;}
+      // Generic menus may skip headers when moving, so only the server's checked navigation chooses there.
+      if(frame.mouse||frame.generic){click();return;}
       const row=pos.row-pane.top,col=pos.col-pane.left,choice=frame.options.find(item=>row>=item.row&&row<item.row_end&&(item.col===undefined||col>=item.col&&col<item.col_end));
       if(choice&&frame.selected!==null){
-        if(!rendered.includes(frame.title.replace(/[│┃\s]/g,''))||!rendered.includes(choice.label.replace(/\s/g,''))){notice(qLangWorkspace.t('질문 화면이 바뀌었어요. 새 화면에서 다시 눌러 주세요.'));return;}
+        // vim prompts show their choices as "[O]pen, (E)dit"; the whole prompt line must still be on screen.
+        if(!rendered.includes(frame.title.replace(/[│┃\s]/g,''))||!rendered.includes((frame.hotkeys?frame.footer:choice.label).replace(/\s/g,''))){notice(qLangWorkspace.t('질문 화면이 바뀌었어요. 새 화면에서 다시 눌러 주세요.'));return;}
         // Original-terminal input follows the attached client's ordered channel,
         // including the pointer event that selects a split pane first.
         if(!mouse.areMouseEventsActive&&!pane.active)return;
+        if(frame.hotkeys){click();rawInput(choice.hotkey);return;}
         const index=frame.options.findIndex(item=>item.number===choice.number),distance=index-frame.selected;
         const horizontal=frame.navigation_axis==='horizontal';
         click();rawInput((horizontal?(distance>0?'\x1b[C':'\x1b[D'):(distance>0?'\x1b[B':'\x1b[A')).repeat(Math.abs(distance))+(frame.kind==='multi'?' ':horizontal&&frame.select_key==='s'?'s':'\r'));return;
@@ -652,11 +659,14 @@ $('compose-form').addEventListener('submit',async event=>{
       entry.uploaded=await api(`/api/panes/${encodeURIComponent(target)}/attachments`,{method:'POST',body});
       if(target===paneId)renderAttachments();
     }
-    const payload={type:'text',text,submit,attachments:files.map(entry=>entry.uploaded.id)},fingerprint=JSON.stringify(payload);
-    let intent=sendIntents.get(target);if(!intent||intent.fingerprint!==fingerprint){intent={fingerprint,request_id:crypto.randomUUID()};sendIntents.set(target,intent);}
-    if(target===paneId)$('send-state').textContent=qLangWorkspace.t('전송 중');
-    await sendPane({...payload,request_id:intent.request_id},target);
-    if(submit)deliveryPanel.submitted(target);
+    if(!files.length&&screenKeys.handles(target))await screenKeys.submit(text,target);
+    else{
+      const payload={type:'text',text,submit,attachments:files.map(entry=>entry.uploaded.id)},fingerprint=JSON.stringify(payload);
+      let intent=sendIntents.get(target);if(!intent||intent.fingerprint!==fingerprint){intent={fingerprint,request_id:crypto.randomUUID()};sendIntents.set(target,intent);}
+      if(target===paneId)$('send-state').textContent=qLangWorkspace.t('전송 중');
+      await sendPane({...payload,request_id:intent.request_id},target);
+      if(submit)deliveryPanel.submitted(target);
+    }
     sendIntents.delete(target);attachmentDrafts.set(target,queuedAttachments(target).filter(entry=>!files.includes(entry)));
     if(target===paneId){if($('message').value===text)$('message').value='';drafts.set(target,$('message').value);$('send-state').textContent=qLangWorkspace.t('보냄');setTimeout(()=>{if(target===paneId&&$('send-state').textContent===qLangWorkspace.t('보냄'))$('send-state').textContent='';},2500);fitComposerHeight();follow=true;renderAttachments();if(mode==='reader')startReader();}
     else if(drafts.get(target)===text)drafts.delete(target);

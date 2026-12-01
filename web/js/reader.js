@@ -522,7 +522,42 @@ const qLangReader=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,val
     flushBody();flushActivity();return fragment;
   }
   function renderGrid(source){const pre=node('pre','terminal-history-grid');appendLines(pre,parseAnsi(source));return pre;}
-  function fitTables(container){
+  function renderAnsi(source,className=''){const pre=node('pre',className);appendLines(pre,parseAnsi(source));return pre;}
+  // Terminal cells a character fills: East Asian wide characters and emoji take two.
+  function cellWidth(char){const c=char.codePointAt(0);return c>=0x1100&&(c<=0x115f||c===0x2329||c===0x232a||c>=0x2e80&&c<=0xa4cf&&c!==0x303f||c>=0xac00&&c<=0xd7a3||c>=0xf900&&c<=0xfaff||c>=0xfe30&&c<=0xfe4f||c>=0xff00&&c<=0xff60||c>=0xffe0&&c<=0xffe6||c>=0x1f300&&c<=0x1faff||c>=0x20000&&c<=0x3fffd)?2:1;}
+  /* Full-screen programs (vim, less, top) draw a fixed grid: keep each row and mark the cursor cell.
+     The bottom row is a status or command line; narrow readers wrap rows and fold its padding. */
+  function renderScreen(source,screen){
+    const lines=parseAnsi(source),shell=node('div','reader-screen'),pre=node('pre','reader-screen-grid'),[x,y]=screen.cursor||[-1,-1];
+    shell.dataset.cols=String(screen.cols||80);
+    const rows=Math.max(lines.length,y+1);
+    for(let row=0;row<rows;row++){
+      const line=lines[row]||{text:'',runs:[]},item=node('span','reader-screen-row');
+      if(row===rows-1)item.classList.add('reader-screen-status');
+      if(row!==y)appendStyled(item,line);
+      else{
+        const chars=Array.from(line.text);let cells=0,index=0;
+        while(index<chars.length&&cells+cellWidth(chars[index])<=x){cells+=cellWidth(chars[index]);index++;}
+        const offset=chars.slice(0,index).join('').length,cursor=node('span','reader-screen-cursor');cursor.textContent=chars[index]||' ';
+        appendStyled(item,line,0,offset);if(index>=chars.length&&cells<x)item.append(' '.repeat(x-cells));item.append(cursor);
+        if(chars[index])appendStyled(item,line,offset+chars[index].length);
+      }
+      pre.append(item);
+    }
+    shell.append(pre);return shell;
+  }
+  function fitScreen(container){
+    for(const shell of container.querySelectorAll('.reader-screen')){
+      const pre=shell.firstElementChild;shell.classList.remove('is-wrapped');pre.style.transform='';shell.style.height='';
+      const available=shell.clientWidth;if(!available)continue;
+      const probe=node('span');probe.textContent='0'.repeat(20);pre.append(probe);const cell=probe.getBoundingClientRect().width/20;probe.remove();
+      const width=Number(shell.dataset.cols)*cell+16,scale=Math.min(1,available/width);
+      // Below ~70% the code becomes unreadable on a phone; wrapping keeps it legible.
+      if(scale<.7){shell.classList.add('is-wrapped');continue;}
+      if(scale<1){pre.style.transform=`scale(${scale})`;shell.style.height=Math.ceil(pre.offsetHeight*scale)+'px';}
+    }
+  }
+  function fitTables(container){fitScreen(container);
     for(const shell of container.querySelectorAll('.reader-table-shell')){
       const content=shell.firstElementChild,available=shell.clientWidth;if(!content||!available)continue;
       content.style.transform='';const width=Math.max(content.offsetWidth,content.scrollWidth),height=content.offsetHeight;
@@ -530,5 +565,5 @@ const qLangReader=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,val
       const scale=Math.min(1,available/width);content.style.transform=`scale(${scale})`;shell.style.height=Math.ceil(height*scale)+'px';shell.dataset.scale=String(scale);
     }
   }
-  root.TmuxReader={parseAnsi,tableAt,render,renderMessages,renderMeta,codexStatus,renderCodexStatus,withoutCodexFooter,withoutLiveInput,renderGrid,fitTables,taskNotification,readableLightInk,questionMessages,questionPreview};
+  root.TmuxReader={parseAnsi,tableAt,render,renderMessages,renderMeta,codexStatus,renderCodexStatus,withoutCodexFooter,withoutLiveInput,renderGrid,renderAnsi,renderScreen,fitTables,taskNotification,readableLightInk,questionMessages,questionPreview};
 })(globalThis);
