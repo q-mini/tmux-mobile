@@ -265,6 +265,8 @@ globalThis.QEnglish = {
   "했어요.": " completed.",
   "폴더 정리를 저장하지 못했어요. 다시 시도해 주세요.": "Could not save the folder layout. Try again.",
   "창이 너무 작아져 분할할 수 없어요.": "Not enough room to split.",
+  "작업 보기 넓게 표시": "Wide reader",
+  "작업 보기 글을 화면 너비만큼 펼쳐 줄바꿈을 줄여요.": "Lets reader text use the full width so lines wrap less.",
   "이 창의 다른 분할 화면에 보내지 않은 내용이 있어요. 이 화면만 돌려놓고 창을 닫을까요?": "Another split view in this window has unsent content. Return only this view and close the window?",
   "추가할 작업": "Session to add",
   "새 창에 추가할 작업": "Session for the new panel",

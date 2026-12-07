@@ -279,6 +279,9 @@ function fitReaderTables(){TmuxReader.fitTables($('reader-content'));TmuxReader.
 new ResizeObserver(fitReaderTables).observe($('reader-scroll'));
 // Pictures and previews finish loading after a render and grow the content; stay at the bottom while following.
 new ResizeObserver(()=>{if(follow&&!readerZooming&&!panelRestoring)$('reader-scroll').scrollTop=$('reader-scroll').scrollHeight;}).observe($('reader-content'));
+// The settings dialog lives in the top window; split panels follow it through the storage event.
+function applyReaderWide(){let wide=false;try{wide=localStorage.getItem('tmux-reader-wide')==='1';}catch{}if(document.documentElement.classList.contains('reader-wide')===wide)return;document.documentElement.classList.toggle('reader-wide',wide);requestAnimationFrame(fitReaderTables);}
+applyReaderWide();window.addEventListener('tmux-reader-wide-change',applyReaderWide);window.addEventListener('storage',event=>{if(event.key==='tmux-reader-wide')applyReaderWide();});
 document.fonts.addEventListener('loadingdone',fitReaderTables);
 $('reader-content').addEventListener('toggle',event=>{
   if(event.target.tagName!=='DETAILS'||!event.target.open)return;

@@ -17,6 +17,7 @@
    const heading=node('header'),title=node('h2','설정');title.id='q-settings-title';const close=node('button','×');close.type='button';close.setAttribute('aria-label',t('닫기'));close.onclick=()=>dialog.close();heading.append(title,close);
    const form=node('form'),choice=languagePicker(),help=node('p','이 기기의 언어 설정이에요.','q-settings-help');
    form.append(choice,help);
+   if(isTmux()){const wide=node('label','','q-language-choice');wide.append(node('span','작업 보기 넓게 표시'));const box=node('input');box.type='checkbox';box.id='q-reader-wide';box.onchange=()=>{try{localStorage.setItem('tmux-reader-wide',box.checked?'1':'0')}catch{}window.dispatchEvent(new Event('tmux-reader-wide-change'))};wide.append(box);form.append(wide,node('p','작업 보기 글을 화면 너비만큼 펼쳐 줄바꿈을 줄여요.','q-settings-help'))}
    if(hasTrash()){
    if(isTmux()){const label=node('label','','q-language-choice');label.append(node('span','서버'));const select=node('select');select.id='q-trash-server';select.setAttribute('aria-label',t('휴지통 서버'));select.onchange=()=>{targetServer=select.value;loadTrashSettings()};label.append(select);form.append(label)}
    const applied=node('div','','q-trash-applied');applied.append(node('span','현재 경로'));currentPath=node('code');currentPath.id='q-trash-current';applied.append(currentPath);
@@ -31,6 +32,7 @@
    window.QAccounts?.mountSettings(form);
    dialog.append(heading,form);document.body.append(dialog);
   }
+  const wide=dialog.querySelector('#q-reader-wide');if(wide)try{wide.checked=localStorage.getItem('tmux-reader-wide')==='1'}catch{}
   if(!hasTrash()){window.QI18n?.translate(dialog);if(!dialog.open)dialog.showModal();return;}
   if(isTmux()){const select=dialog.querySelector('#q-trash-server');select.replaceChildren(...(window.TmuxFiles?.hosts()||[]).map(h=>new Option(h.name,h.id)));select.value=targetServer;}
   await loadTrashSettings();

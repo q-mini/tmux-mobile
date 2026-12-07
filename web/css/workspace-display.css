@@ -148,6 +148,7 @@ html.reader-expanded,html.reader-expanded body{overflow:hidden;overscroll-behavi
 #reader-live-status{flex:none;padding:7px 14px;border-top:1px solid #303030;background:#1b1b1b}
 #reader-live-status .output-block.meta{font:11px/1.65 var(--font-prose);margin:0}
 .reader-card[data-agent=codex] #reader-content{max-width:none;width:100%;margin:0}
+html.reader-wide .reader-card #reader-content{max-width:none}
 .reader-card[data-agent=codex] .chat-message.assistant>p.flow-prose{white-space:normal}
 .codex-status .reader-meta-line{white-space:normal}
 .codex-status .meta-model,.codex-status .meta-mode,.codex-status .meta-usage,.codex-status .meta-hint{display:inline-block;white-space:nowrap}
