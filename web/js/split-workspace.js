@@ -48,7 +48,7 @@ class TmuxSplitWorkspace {
       if(!this.drag&&Math.hypot(event.clientX-this.mouse.x,event.clientY-this.mouse.y)>7){this.beginDrag(this.mouse.session,false);if(this.mouse.panel)this.drag.panel=this.mouse.panel;}
       if(this.drag){event.preventDefault();this.point(event.clientX,event.clientY);}
     });
-    document.addEventListener('pointerup',event=>{clearTimeout(this.mouseTimer);if(this.mouse&&this.drag){if(this.drag.panel&&(event.clientX<0||event.clientY<0||event.clientX>innerWidth||event.clientY>innerHeight)){const id=this.drag.panel;this.cancelDrag();this.windows.detach(id);}else this.finishDrag();}this.mouse=null;});
+    document.addEventListener('pointerup',event=>{clearTimeout(this.mouseTimer);if(this.mouse&&this.drag){if(this.drag.panel&&!this.windows.auxiliary&&(event.clientX<0||event.clientY<0||event.clientX>innerWidth||event.clientY>innerHeight)){const id=this.drag.panel;this.cancelDrag();this.windows.detach(id);}else this.finishDrag();}this.mouse=null;});
     document.addEventListener('pointercancel',()=>{clearTimeout(this.mouseTimer);this.mouse=null;this.cancelDrag();});
     window.addEventListener('message',event=>this.message(event));
     window.addEventListener('resize',()=>this.layout());
@@ -137,10 +137,10 @@ class TmuxSplitWorkspace {
     }
     panel.zoomControls={values:{reader:1,terminal:1,sidebar:1,composer:1},step};
     panel.zoomMenu=this.zoomMenu(controls,panel.zoomControls);controls.insertBefore(panel.zoomMenu,controls.children[1]);
-    const detach=document.createElement('button');detach.type='button';detach.className='split-panel-detach';detach.textContent=this.windows.auxiliary?qLangSplitWorkspace.t('돌려놓기 ↙'):qLangSplitWorkspace.t('창 분리 ↗');detach.title=this.windows.auxiliary?qLangSplitWorkspace.t('작업 공간으로 돌리기'):qLangSplitWorkspace.t('이 작업 화면을 별도 창으로 이동');detach.addEventListener('click',()=>this.windows.auxiliary?this.windows.returnToSource():this.windows.detach(id));
+    const detach=document.createElement('button');detach.type='button';detach.className='split-panel-detach';detach.textContent=this.windows.auxiliary?qLangSplitWorkspace.t('돌려놓기 ↙'):qLangSplitWorkspace.t('창 분리 ↗');detach.title=this.windows.auxiliary?qLangSplitWorkspace.t('작업 공간으로 돌리기'):qLangSplitWorkspace.t('이 작업 화면을 별도 창으로 이동');detach.addEventListener('click',()=>this.windows.auxiliary?this.windows.returnToSource(id):this.windows.detach(id));
     heading.append(controls,detach,close);box.append(heading,frame);this.canvas.append(box);this.panels.set(id,panel);
     focus.title=qLangSplitWorkspace.t('제목을 끌어 작업 그룹 이동 · 창 밖으로 끌어 분리');focus.draggable=false;
-    focus.addEventListener('pointerdown',event=>{if(this.windows.auxiliary||event.button!==0)return;event.preventDefault();this.mouse={session:panel.session,panel:id,x:event.clientX,y:event.clientY};focus.setPointerCapture(event.pointerId);});
+    focus.addEventListener('pointerdown',event=>{if(event.button!==0)return;event.preventDefault();this.mouse={session:panel.session,panel:id,x:event.clientX,y:event.clientY};focus.setPointerCapture(event.pointerId);});
     // Updating labels on pointerdown makes iOS cancel the following button click.
     // Let controls finish their click before changing the active panel.
     box.addEventListener('pointerdown',event=>{if(!event.target.closest('button,summary,input,select,a')&&this.active!==id)this.focus(id);});
@@ -274,7 +274,7 @@ class TmuxSplitWorkspace {
       this.dropLabel.textContent=valid?({left:qLangSplitWorkspace.t('왼쪽'),right:qLangSplitWorkspace.t('오른쪽'),top:qLangSplitWorkspace.t('위쪽'),bottom:qLangSplitWorkspace.t('아래쪽')}[edge]+qLangSplitWorkspace.t('에 분할 창 추가')):qLangSplitWorkspace.t('창이 너무 작아져요. 화면을 넓히거나 다른 창에 놓아 주세요');return;
     }
   }
-  canSplit(rect,edge){const min=this.panelMinimum();return !this.windows.auxiliary&&!this.compact&&(['left','right'].includes(edge)?rect.w>=min.w*2+6&&rect.h>=min.h:rect.h>=min.h*2+6&&rect.w>=min.w);}
+  canSplit(rect,edge){const min=this.panelMinimum();return !this.compact&&(['left','right'].includes(edge)?rect.w>=min.w*2+6&&rect.h>=min.h:rect.h>=min.h*2+6&&rect.w>=min.w);}
   split(session,id,edge){
     const rect=this.rects.get(id);if(!rect||!this.canSplit(rect,edge)){this.notice(qLangSplitWorkspace.t('창이 너무 작아져 분할할 수 없어요. 화면을 넓히거나 다른 창에 놓아 주세요.'));return false;}
     const added=this.create(session),first=['left','top'].includes(edge),replace=node=>node.panel?node.panel===id?{axis:['left','right'].includes(edge)?'x':'y',ratio:.5,first:first?{panel:added}:node,second:first?node:{panel:added}}:node:{...node,first:replace(node.first),second:replace(node.second)};

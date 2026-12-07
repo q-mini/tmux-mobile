@@ -113,7 +113,10 @@ class TmuxAuxiliaryWindows {
     };
     if(panel.ready)return apply();record.returning=true;const pending=setInterval(()=>{if(panel.ready){clearInterval(pending);apply();}},50);return true;
   }
-  returnToSource(){
+  returnToSource(id){
+    // Only one split view returns to the source workspace; the rest close with this window.
+    const w=this.workspace;if(id)w.focus(id);
+    if([...w.panels.values()].some(panel=>panel.id!==w.active&&panel.dirty)&&!confirm(qLangAuxiliaryWindows.t('이 창의 다른 분할 화면에 보내지 않은 내용이 있어요. 이 화면만 돌려놓고 창을 닫을까요?')))return;
     try{if(window.opener&&!window.opener.closed&&window.opener.TmuxAuxiliaryHost?.returnRecord(this.key))return;}catch{}
     if(window.opener&&!window.opener.closed){this.workspace.notice(qLangAuxiliaryWindows.t('원래 작업 공간의 연결을 확인하고 있어요. 잠시 뒤 다시 눌러 주세요.'));return;}
     const state=this.export();if(!state)return;const url=new URL(location.pathname,location.origin);url.search=new URLSearchParams({session:state.session,rejoin:this.key,owner:this.owner});
