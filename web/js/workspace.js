@@ -280,8 +280,10 @@ new ResizeObserver(fitReaderTables).observe($('reader-scroll'));
 // Pictures and previews finish loading after a render and grow the content; stay at the bottom while following.
 new ResizeObserver(()=>{if(follow&&!readerZooming&&!panelRestoring)$('reader-scroll').scrollTop=$('reader-scroll').scrollHeight;}).observe($('reader-content'));
 // The settings dialog lives in the top window; split panels follow it through the storage event.
-function applyReaderWide(){let wide=false;try{wide=localStorage.getItem('tmux-reader-wide')==='1';}catch{}if(document.documentElement.classList.contains('reader-wide')===wide)return;document.documentElement.classList.toggle('reader-wide',wide);requestAnimationFrame(fitReaderTables);}
-applyReaderWide();window.addEventListener('tmux-reader-wide-change',applyReaderWide);window.addEventListener('storage',event=>{if(event.key==='tmux-reader-wide')applyReaderWide();});
+// Width level 0-100 in steps of 10: 50 keeps the default column, 100 fills the panel, lower levels narrow it.
+function readerWidthLevel(){try{const value=Number(localStorage.getItem('tmux-reader-width')??NaN);if(Number.isInteger(value)&&value>=0&&value<=100&&value%10===0)return value;return localStorage.getItem('tmux-reader-wide')==='1'?100:50;}catch{return 50;}}
+function applyReaderWidth(){const level=readerWidthLevel(),root=document.documentElement;if(root.dataset.readerWidth===String(level))return;root.dataset.readerWidth=String(level);root.style.setProperty('--reader-scale',String(level<50?(level+50)/100:1));root.style.setProperty('--reader-t',String(level>50?(level-50)/50:0));requestAnimationFrame(fitReaderTables);}
+applyReaderWidth();window.addEventListener('tmux-reader-width-change',applyReaderWidth);window.addEventListener('storage',event=>{if(['tmux-reader-width','tmux-reader-wide'].includes(event.key))applyReaderWidth();});
 document.fonts.addEventListener('loadingdone',fitReaderTables);
 $('reader-content').addEventListener('toggle',event=>{
   if(event.target.tagName!=='DETAILS'||!event.target.open)return;
