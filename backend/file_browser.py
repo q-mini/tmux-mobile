@@ -10,6 +10,7 @@ from aiohttp import web
 
 READER = Path(__file__).with_name('file_reader.py').read_text()
 UPLOADER = Path(__file__).with_name('file_upload.py').read_text()
+TRACKER = Path(__file__).with_name('change_tracker.py').read_text()
 
 
 class FileBrowser:
@@ -72,6 +73,14 @@ class FileBrowser:
         self.invalidate(host)
         return result
 
+    async def track(self, host_id, options):
+        host = self.workspace.hosts.get(host_id)
+        if host is None:
+            raise web.HTTPNotFound(text='설정된 서버를 선택해 주세요.')
+        async with self.limits.setdefault(host, asyncio.Semaphore(2)):
+            # The first snapshot copies the folder, so it may take longer than a status check.
+            return await self.execute(host, options, TRACKER, 120 if options.get('action') in {'start', 'reset'} else 30)
+
     def invalidate(self, host):
         self.versions[host] = self.versions.get(host, 0) + 1
         for key in list(self.cache):
@@ -133,13 +142,13 @@ class FileBrowser:
                         process.kill()
                         await process.wait()
 
-    async def execute(self, host, options):
+    async def execute(self, host, options, code=READER, timeout=None):
         data = json.dumps(options).encode()
-        argv, data = ([sys.executable, '-c', READER], data) if host.local else host.script(READER, data)
+        argv, data = ([sys.executable, '-c', code], data) if host.local else host.script(code, data)
         process = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
-            output, error = await asyncio.wait_for(process.communicate(data), timeout=60 if options.get('action') or options.get('mode') == 'download' else 15)
+            output, error = await asyncio.wait_for(process.communicate(data), timeout=timeout or (60 if options.get('action') or options.get('mode') == 'download' else 15))
             if process.returncode:
                 message = 'SSH 인증을 확인해 주세요.' if b'Permission denied' in error else '서버의 파일을 읽을 수 없어요. 연결 상태를 확인해 주세요.'
                 raise web.HTTPServiceUnavailable(text=message)

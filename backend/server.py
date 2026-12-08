@@ -823,6 +823,28 @@ async def file_settings(request):
     return web.json_response(await files.mutate(host, {**body, 'action': 'settings-save' if request.method == 'POST' else 'settings'}))
 
 
+async def changes_page(request):
+    return web.FileResponse(ROOT / 'web/changes.html')
+
+
+async def changes_get(request):
+    authorized(request)
+    options = {key: request.query.get(key, '') for key in ['root', 'tree', 'file', 'blob', 'previous']}
+    options['action'] = 'diff' if options['file'] else 'status'
+    return web.json_response(await request.app[FILES].track(request.query.get('host', ''), options))
+
+
+async def changes_post(request):
+    authorized(request)
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeError):
+        body = None
+    if not isinstance(body, dict) or body.get('action') not in {'start', 'reset', 'stop'}:
+        raise web.HTTPBadRequest(text='변경 추적 요청을 확인해 주세요.')
+    return web.json_response(await request.app[FILES].track(body.get('host'), {key: body.get(key, '') for key in ['action', 'path', 'root']}))
+
+
 async def navigation_update(request):
     authorized(request)
     try:
@@ -865,6 +887,9 @@ def make_app(settings=None):
     app.router.add_get('/api/files', files_get)
     app.router.add_post('/api/files', files_post)
     app.router.add_post('/api/files/upload', files_upload)
+    app.router.add_get('/changes', changes_page)
+    app.router.add_get('/api/changes', changes_get)
+    app.router.add_post('/api/changes', changes_post)
     app.router.add_get('/api/settings', file_settings)
     app.router.add_post('/api/settings', file_settings)
     app.router.add_post('/api/navigation', navigation_update)
