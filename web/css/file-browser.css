@@ -222,8 +222,8 @@ body.file-view-window #q-file-browser>.file-panel-resizer{display:none}
 #q-file-browser.file-preview-only .file-browser-list,#q-file-browser.file-preview-only .file-tree-resizer{display:none!important}
 #q-file-browser.file-preview-only .file-browser-preview-area{display:flex!important}
 #q-file-browser.file-preview-only .file-browser-preview>header>button:first-child{display:none!important}
-#open-files,#open-changes{display:inline-grid;place-items:center;min-width:28px;padding:4px}
-#open-files svg,#open-changes svg,.split-panel-files svg{width:17px;height:17px;display:block}
+#open-files{display:inline-grid;place-items:center;min-width:28px;padding:4px}
+#open-files svg,.split-panel-files svg{width:17px;height:17px;display:block}
 .split-panel-heading .split-panel-files{display:inline-grid;place-items:center;min-width:26px;padding:3px 4px}
 #q-file-browser .file-preview-actions{gap:2px;min-width:0}
 #q-file-browser .file-preview-actions .file-preview-icon{display:grid;place-items:center;width:25px;min-width:25px;padding:3px;font-size:18px}

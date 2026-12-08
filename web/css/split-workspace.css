@@ -29,6 +29,9 @@ html.split-workspace-open .app-header .status{font-size:10px}
 .split-add{font-size:11px;padding:10px 5px;border:1px solid #34465d;border-radius:5px;background:#162235;color:#d6e1f0}
 .split-panel-detach{flex:none;border:0;background:transparent;color:inherit;font-size:10px;padding:4px;white-space:nowrap;min-height:24px}
 .split-panel-detach:hover{background:#ffffff18;border-radius:3px}
+.split-panel-changes{flex:none;display:inline-grid;place-items:center;width:26px;height:22px;padding:0;border:1px solid var(--q-line,#2f4258);border-radius:5px;background:var(--q-raised,transparent);color:var(--q-ink,#c4e2e3)}
+.split-panel-changes svg{width:15px;height:15px;display:block}
+@media(max-width:600px){.split-panel-changes{width:24px;height:20px}.split-panel-changes svg{width:14px;height:14px}}
 .split-panel-title{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .split-sidebar .split-detached-list{flex:none;max-height:25%;border-bottom:1px solid #343434;padding-bottom:6px}
 .split-detached-list:before{content:'분리된 창';display:block;font-size:9px;color:#96a6bd;margin:4px 5px}

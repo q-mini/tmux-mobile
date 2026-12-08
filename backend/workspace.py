@@ -4,7 +4,7 @@ import hashlib
 import re
 import secrets
 import time
-from .claude_history import read_conversation, async_question_groups
+from .claude_history import read_conversation, read_edits, async_question_groups
 from .interactions import dialog, RULE
 from .delivery import pending_input, PROMPT, ghost_prompt
 from .agent_identity import identify
@@ -230,6 +230,23 @@ class Workspace:
             raise web.HTTPBadRequest(text=str(error))
         except OSError:
             return {'source': None}
+
+    async def edits(self, pid, since):
+        """Files the pane's agent changed with its edit tools; the same lookup as its conversation."""
+        pane = await self.pane(pid)
+        if not pane.get('pid') or pane.get('command') not in {'claude', 'codex', 'node', 'bash', 'zsh', 'python', 'python3'}:
+            return {'source': None, 'paths': []}
+        try:
+            if pane.get('command') in {'codex', 'node'}:
+                output, _, _ = await self.command('capture-pane', '-p', '-J', '-t', pid, '-S', '-800')
+                pane = dict(pane, screen=output.decode('utf-8', errors='replace'))
+            if self.transcript_runner is not None:
+                return await self.transcript_runner(pane, edits=since)
+            if self.runner is not None:
+                return {'source': None, 'paths': []}
+            return await asyncio.to_thread(read_edits, pane, since)
+        except (ValueError, OSError):
+            return {'source': None, 'paths': []}
 
     async def interaction(self, pid, grid=False):
         pane = await self.pane(pid, fresh=grid)

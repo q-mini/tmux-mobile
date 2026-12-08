@@ -1,20 +1,21 @@
 'use strict';
 const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,values)=>key.replace(/\{(\d+)\}/g,(_,index)=>String(values[index]??'')),locale:'ko-KR'};
 
-// One window follows one tracked folder: the server compares every snapshot with
-// the copy taken when tracking started. Polling slows down while the window is hidden.
+// One window follows one chat's tracking: the server compares every snapshot of its
+// folder with the copy taken when this chat started. Polling slows down while hidden.
 (()=>{
   const $=id=>document.getElementById(id),t=value=>qLangChanges.t(value),f=(key,values)=>qLangChanges.f(key,values);
-  const query=new URLSearchParams(location.search),host=query.get('host')||'',narrow=matchMedia('(max-width: 760px)'),CONTEXT=4;
+  const query=new URLSearchParams(location.search),host=query.get('host')||'',chat=query.get('chat')||'',label=query.get('name')||'',narrow=matchMedia('(max-width: 760px)'),CONTEXT=4;
   const escape=value=>String(value).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
   const stored=key=>{try{return localStorage.getItem(key);}catch{return null;}},remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
   const prefs={sync:stored('q-changes-sync')==='1',inline:stored('q-changes-inline')==='1',whole:stored('q-changes-whole')==='1'};
   const seen=new Map(),opened=new Set();
   let root=query.get('path')||'',state=null,selected='',shown=null,fresh=new Set(),listSignature='',timer=0,polling=false,generation=0,diffGeneration=0,first=true;
+  let agent={source:undefined,paths:new Set()},editsBusy=false,editsAgain=false;
 
   async function api(params,body){
-    const response=await fetch(body?'/api/changes':'/api/changes?'+new URLSearchParams({host,...params}),{credentials:'same-origin',cache:'no-store',
-      ...(body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,...body})})});
+    const response=await fetch(body?'/api/changes':'/api/changes?'+new URLSearchParams({host,chat,...params}),{credentials:'same-origin',cache:'no-store',
+      ...(body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,chat,...body})})});
     const text=await response.text();let data=null;try{data=JSON.parse(text);}catch{}
     if(response.status===401)throw new Error(t('로그인이 필요해요. 원래 창에서 다시 로그인해 주세요.'));
     if(!response.ok||!data)throw new Error(t(data?.error||text||'변경 내용을 불러오지 못했어요.'));
@@ -31,7 +32,7 @@ const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,va
     const mine=++generation;clearTimeout(timer);live(t(reset?'기준을 다시 잡는 중…':'추적 준비 중…'));
     try{
       const data=await api(null,{action:reset?'reset':'start',path:root});if(mine!==generation)return;
-      seen.clear();first=true;selected='';shown=null;listSignature='';message(t('왼쪽에서 파일을 고르면 처음과 지금을 비교해 보여 줘요.'));apply(data);
+      seen.clear();first=true;selected='';shown=null;listSignature='';agent={source:undefined,paths:new Set()};message(t('왼쪽에서 파일을 고르면 처음과 지금을 비교해 보여 줘요.'));apply(data);
     }catch(error){if(mine===generation)stopped(error.message);}
   }
   async function poll(){
@@ -43,7 +44,7 @@ const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,va
   }
   function schedule(delay){clearTimeout(timer);if(state?.tracking)timer=setTimeout(poll,delay??(document.hidden?10000:prefs.sync?1500:3000));}
   function stopped(error=''){
-    clearTimeout(timer);state={tracking:false,root};seen.clear();selected='';listSignature='';renderList();heading(null);
+    clearTimeout(timer);state={tracking:false,root};seen.clear();selected='';listSignature='';agent={source:undefined,paths:new Set()};renderList();heading(null);
     message(error||t('변경 추적이 꺼져 있어요.'),'restart');live(error||t('추적이 꺼져 있어요.'),!!error);$('changes-reset').disabled=$('changes-stop').disabled=true;
   }
 
@@ -51,7 +52,7 @@ const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,va
     state=data;root=data.root||root;
     if(!data.tracking){stopped();return;}
     $('changes-root').textContent='\u200e'+root;$('changes-root').title=root;$('changes-since').textContent=f('{0}부터 추적',[clock(data.started)]);
-    document.title=f('변경 추적 · {0}',[root.split('/').filter(Boolean).pop()||root])+' · Q tmux';
+    document.title=f('변경 추적 · {0}',[label||root.split('/').filter(Boolean).pop()||root])+' · Q tmux';
     // A file counts as changed when its content id differs from the previous poll.
     const changed=[],present=new Set();
     for(const file of data.files){
@@ -60,7 +61,7 @@ const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,va
       if(!first)changed.push({file,previous:before?before.slice(2):file.old||''});
     }
     for(const path of [...seen.keys()])if(!present.has(path))seen.delete(path);
-    fresh=new Set(changed.map(item=>item.file.path));first=false;renderList();
+    fresh=new Set(changed.map(item=>item.file.path));if(first||changed.length)edits();first=false;renderList();
     live(f('실시간 확인 중 · {0}',[clock(Date.now()/1000,true)]));
     const current=data.files.find(file=>file.path===selected),own=changed.find(item=>item.file.path===selected);
     if(prefs.sync&&changed.length){
@@ -73,23 +74,39 @@ const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,va
     $('changes-reset').disabled=$('changes-stop').disabled=false;schedule();
   }
 
+  async function edits(){
+    // Marks files this chat's agent changed with its own edit tools; shell edits stay unmarked.
+    if(!chat||!state?.tracking)return;
+    if(editsBusy){editsAgain=true;return;}
+    editsBusy=true;const mine=generation;
+    try{
+      const response=await fetch('/api/panes/'+encodeURIComponent(chat)+'/edits?'+new URLSearchParams({since:state.started}),{credentials:'same-origin',cache:'no-store'});
+      const data=response.ok?await response.json():null;
+      if(data&&mine===generation){agent={source:data.source||null,paths:new Set(data.paths||[])};listSignature='';renderList();const current=state.files.find(file=>file.path===selected);if(current)heading(current);}
+    }catch{}
+    finally{editsBusy=false;if(editsAgain){editsAgain=false;edits();}}
+  }
+  const ours=file=>agent.paths.has((root.endsWith('/')?root:root+'/')+file.path);
   function renderList(){
     const files=state?.tracking?state.files:[],signature=JSON.stringify([files.map(file=>[file.path,file.status,file.new,file.added,file.deleted]),state?.omitted]);
     $('changes-count').textContent=files.length?files.length+(state.omitted?'+':''):'';
     $('changes-total').innerHTML=files.length?'<span class="plus">+'+state.added+'</span> <span class="minus">−'+state.deleted+'</span>':'';
     $('changes-empty').hidden=!state?.tracking||!!files.length;
+    const tag=$('changes-agent');tag.hidden=!chat||agent.source===undefined||!state?.tracking;
+    tag.textContent=agent.source?f('이 에이전트 {0}',[files.filter(ours).length]):t('에이전트 기록 없음');
+    tag.title=agent.source?t('● 표시는 이 채팅의 에이전트가 편집 도구로 고친 파일이에요. 셸 명령으로 고친 파일에는 붙지 않아요.'):t('이 채팅에서 Claude나 Codex 대화 기록을 찾지 못해 표시를 붙이지 않았어요.');
     if(signature===listSignature)return;listSignature=signature;
     $('changes-files').innerHTML=files.map(file=>{
       const slash=file.path.lastIndexOf('/'),name=file.path.slice(slash+1),dir=slash>0?file.path.slice(0,slash):'';
       const numbers=file.large?'<span class="size">'+escape(size(file.size??file.before_size))+'</span>':file.binary?'<span class="size">bin</span>':(file.added?'<span class="plus">+'+file.added+'</span>':'')+(file.deleted?'<span class="minus">−'+file.deleted+'</span>':'');
-      return '<button type="button" role="option" class="file status-'+escape(file.status)+(fresh.has(file.path)?' is-fresh':'')+'" data-path="'+escape(file.path)+'" title="'+escape(statusName(file.status)+' · '+file.path)+'"><span class="name">'+escape(name)+'</span><span class="dir">'+escape(dir)+'</span><span class="stat">'+numbers+'</span><span class="badge">'+escape(file.status)+'</span></button>';
+      return '<button type="button" role="option" class="file status-'+escape(file.status)+(fresh.has(file.path)?' is-fresh':'')+(ours(file)?' is-agent':'')+'" data-path="'+escape(file.path)+'" title="'+escape(statusName(file.status)+' · '+file.path+(ours(file)?' · '+t('이 에이전트가 고침'):''))+'"><span class="agent" aria-hidden="true">●</span><span class="name">'+escape(name)+'</span><span class="dir">'+escape(dir)+'</span><span class="stat">'+numbers+'</span><span class="badge">'+escape(file.status)+'</span></button>';
     }).join('')+(state?.omitted?'<p class="changes-more">'+escape(f('그 밖에 {0}개 파일이 더 바뀌었어요.',[state.omitted]))+'</p>':'');
     markSelected();
   }
   function markSelected(){for(const button of $('changes-files').querySelectorAll('[data-path]')){const active=button.dataset.path===selected;button.classList.toggle('is-selected',active);button.setAttribute('aria-selected',String(active));}}
   function heading(file){
     $('changes-file').textContent=file?file.path:'';
-    $('changes-file-stat').innerHTML=file?'<span>'+escape(statusName(file.status))+'</span>'+(file.added?'<span class="plus">+'+file.added+'</span>':'')+(file.deleted?'<span class="minus">−'+file.deleted+'</span>':''):'';
+    $('changes-file-stat').innerHTML=file?'<span>'+escape(statusName(file.status))+'</span>'+(ours(file)?'<span class="agent-tag">'+escape(t('이 에이전트'))+'</span>':'')+(file.added?'<span class="plus">+'+file.added+'</span>':'')+(file.deleted?'<span class="minus">−'+file.deleted+'</span>':''):'';
   }
 
   async function select(path,{previous='',follow=false,keep=false}={}){
@@ -171,7 +188,7 @@ const qLangChanges=globalThis.QI18n||{t:value=>value,html:value=>value,f:(key,va
     $('changes-view').innerHTML=html+'</tbody></table>';
   }
 
-  $('changes-host').textContent=host;
+  $('changes-host').textContent=host;$('changes-chat').textContent=label;$('changes-chat').hidden=!label;
   $('changes-files').addEventListener('click',event=>{const button=event.target.closest('[data-path]');if(button)select(button.dataset.path);});
   $('changes-view').addEventListener('click',event=>{
     const fold=event.target.closest('[data-fold]');

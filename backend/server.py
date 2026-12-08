@@ -440,6 +440,17 @@ async def pane_conversation(request):
     return web.json_response(await request.app[WORKSPACE].conversation(request.match_info['pane'], before, known))
 
 
+async def pane_edits(request):
+    authorized(request)
+    try:
+        since = float(request.query.get('since', ''))
+    except ValueError:
+        since = -1
+    if not 0 <= since < 1e11:
+        raise web.HTTPBadRequest(text='변경 추적 시작 시각을 확인해 주세요.')
+    return web.json_response(await request.app[WORKSPACE].edits(request.match_info['pane'], since))
+
+
 async def pane_media(request):
     authorized(request)
     ref = request.query.get('ref', '')
@@ -829,7 +840,7 @@ async def changes_page(request):
 
 async def changes_get(request):
     authorized(request)
-    options = {key: request.query.get(key, '') for key in ['root', 'tree', 'file', 'blob', 'previous']}
+    options = {key: request.query.get(key, '') for key in ['root', 'chat', 'tree', 'file', 'blob', 'previous']}
     options['action'] = 'diff' if options['file'] else 'status'
     return web.json_response(await request.app[FILES].track(request.query.get('host', ''), options))
 
@@ -842,7 +853,7 @@ async def changes_post(request):
         body = None
     if not isinstance(body, dict) or body.get('action') not in {'start', 'reset', 'stop'}:
         raise web.HTTPBadRequest(text='변경 추적 요청을 확인해 주세요.')
-    return web.json_response(await request.app[FILES].track(body.get('host'), {key: body.get(key, '') for key in ['action', 'path', 'root']}))
+    return web.json_response(await request.app[FILES].track(body.get('host'), {key: body.get(key, '') for key in ['action', 'path', 'root', 'chat']}))
 
 
 async def navigation_update(request):
@@ -907,6 +918,7 @@ def make_app(settings=None):
     app.router.add_get('/api/panes/{pane}/snapshot', pane_snapshot)
     app.router.add_get('/api/panes/{pane}/conversation', pane_conversation)
     app.router.add_get('/api/panes/{pane}/media', pane_media)
+    app.router.add_get('/api/panes/{pane}/edits', pane_edits)
     app.router.add_get('/api/panes/{pane}/interaction', pane_interaction)
     app.router.add_get('/api/panes/{pane}/catalog', pane_catalog)
     app.router.add_get('/api/panes/{pane}/agent-state',pane_agent_state)

@@ -131,6 +131,7 @@ class TmuxSplitWorkspace {
     const panel={id,session,view:view==='terminal'?'terminal':'reader',box,frame,focus,ready:false};
     const controls=document.createElement('div');controls.className='split-panel-zoom';controls.setAttribute('role','group');controls.setAttribute('aria-label',qLangSplitWorkspace.t('이 패널 크기 조절'));
     const viewToggle=document.createElement('button');viewToggle.type='button';viewToggle.className='split-panel-view';viewToggle.addEventListener('click',()=>{this.focus(id);this.send(panel,{action:'view',view:panel.view==='reader'?'terminal':'reader'});});panel.viewButton=viewToggle;heading.append(viewToggle);
+    const changes=document.createElement('button');changes.type='button';changes.className='split-panel-changes';changes.title=qLangSplitWorkspace.t('이 채팅의 변경 추적');changes.setAttribute('aria-label',changes.title);changes.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M12 10v5M9.5 12.5h5M9.5 17.5h5"/></svg>';changes.addEventListener('click',()=>{this.focus(id);this.openChanges(panel);});heading.append(changes);
     const step=(region,direction)=>{this.focus(id);this.send(panel,{action:'zoom',region,direction});};
     for(const [direction,text,label] of [[-1,'−',qLangSplitWorkspace.t('이 패널 축소')],[1,'＋',qLangSplitWorkspace.t('이 패널 확대')]]){
       const button=document.createElement('button');button.type='button';button.textContent=text;button.className='split-panel-zoom-step';button.setAttribute('aria-label',label);button.title=label;button.addEventListener('click',()=>step(panel.view,direction));controls.append(button);
@@ -146,6 +147,13 @@ class TmuxSplitWorkspace {
     box.addEventListener('pointerdown',event=>{if(!event.target.closest('button,summary,input,select,a')&&this.active!==id)this.focus(id);});
     box.addEventListener('click',()=>{if(this.active!==id&&this.panels.has(id))this.focus(id);});
     return id;
+  }
+  openChanges(panel){
+    // One window and starting point per chat; opening it again resumes that chat's tracking.
+    const session=this.sessions().find(item=>item.id===panel.session),pane=session?.panes.find(item=>item.id===panel.pane)||session?.panes.find(item=>item.active)||session?.panes[0];
+    if(!pane?.path){this.notice(qLangSplitWorkspace.t('변경을 추적할 작업 화면을 먼저 열어 주세요.'));return;}
+    const query=new URLSearchParams({host:session.host,path:pane.path,chat:pane.id,name:this.label(session)});
+    if(!window.open('/changes?'+query,'q-changes-'+pane.id,'popup=yes,width=1280,height=860'))this.notice(qLangSplitWorkspace.t('브라우저에서 이 사이트의 팝업을 허용해 주세요.'));
   }
   select(session,view){
     if(!this.sessions().some(item=>item.id===session))return;

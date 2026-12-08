@@ -41,11 +41,6 @@ window.TmuxFiles=panelClient&&parent!==window?null:new TmuxFileBrowser({hosts:()
 if(window.TmuxFiles)window.TmuxFiles.currentHost=()=>window.TmuxFiles.host||fileContext().host||hosts[0]?.id;
 window.TmuxOpenFiles=options=>{const target=options||fileContext();if(window.TmuxFiles)window.TmuxFiles.open(target);else panelMessage({action:'files',...target});};
 document.getElementById('open-files').onclick=()=>window.TmuxOpenFiles(fileContext());
-document.getElementById('open-changes').onclick=()=>{
-  const target=fileContext();if(!target.host||!target.path){notice(qLangWorkspace.t('변경을 추적할 작업 화면을 먼저 열어 주세요.'));return;}
-  // One window per folder: opening it again resumes the same tracking.
-  if(!window.open('/changes?'+new URLSearchParams(target),'q-changes-'+target.host+':'+target.path,'popup=yes,width=1280,height=860'))notice(qLangWorkspace.t('브라우저에서 이 사이트의 팝업을 허용해 주세요.'));
-};
 const drafts=new Map();
 const attachmentDrafts=new Map(),sendIntents=new Map();
 const MAX_FILE_SIZE=50*1024*1024;

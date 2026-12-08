@@ -6,17 +6,17 @@
   <meta name="theme-color" content="#080808">
   <meta name="color-scheme" content="dark">
   <title>변경 추적 · Q tmux</title>
-  <script src="/static/js/i18n-en.js?v=20261208-changes1"></script>
+  <script src="/static/js/i18n-en.js?v=20261208-chats1"></script>
   <script src="/static/js/i18n.js?v=20261124-default-en1"></script>
   <script defer src="/static/js/i18n-boot.js?v=20261123-account1"></script>
   <link rel="icon" href="/static/assets/icon.svg?v=blue-q1" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/changes.css?v=20261208-changes1">
+  <link rel="stylesheet" href="/static/css/changes.css?v=20261208-chats1">
   <script src="/static/js/theme.js?v=20261123-account1"></script>
-  <script defer src="/static/js/changes.js?v=20261208-changes1"></script>
+  <script defer src="/static/js/changes.js?v=20261208-chats1"></script>
 </head>
 <body data-ui-app="tmux">
   <header class="changes-bar">
-    <div class="changes-title"><span class="changes-mark">Q</span><strong>변경 추적</strong><span id="changes-host" class="changes-chip" data-user-content></span></div>
+    <div class="changes-title"><span class="changes-mark">Q</span><strong>변경 추적</strong><span id="changes-host" class="changes-chip" data-user-content></span><span id="changes-chat" class="changes-chip" data-user-content hidden></span></div>
     <div class="changes-folder"><span id="changes-root" data-user-content></span><span id="changes-since"></span></div>
     <div class="changes-live"><i id="changes-light"></i><span id="changes-state" role="status">추적 준비 중…</span></div>
     <label class="changes-sync" title="파일이 바뀌면 그 파일과 방금 바뀐 줄로 바로 이동해요"><input id="changes-sync" type="checkbox"><span>실시간 따라가기</span></label>
@@ -25,7 +25,7 @@
   </header>
   <main class="changes-main">
     <aside class="changes-list" aria-label="바뀐 파일">
-      <div class="changes-list-heading"><strong>바뀐 파일</strong><span id="changes-count"></span><span id="changes-total"></span></div>
+      <div class="changes-list-heading"><strong>바뀐 파일</strong><span id="changes-count"></span><span id="changes-agent" hidden></span><span id="changes-total"></span></div>
       <div id="changes-files" role="listbox" aria-label="바뀐 파일 목록" data-user-content></div>
       <p id="changes-empty" class="changes-empty" hidden>아직 바뀐 파일이 없어요. 에이전트가 파일을 고치면 여기에 바로 나타나요.</p>
     </aside>

@@ -34,6 +34,7 @@ input[type=checkbox]{accent-color:var(--accent);margin:0}
 .changes-list-heading strong{font-weight:600}
 #changes-count{padding:0 6px;border-radius:8px;background:var(--hover);color:var(--ink)}
 #changes-total{margin-left:auto;text-transform:none}
+#changes-agent{padding:0 6px;border:1px solid var(--line);border-radius:8px;color:var(--accent);text-transform:none;letter-spacing:0;cursor:help}
 #changes-files{flex:1;min-height:0;overflow:auto;padding-bottom:12px}
 .file{display:flex;align-items:center;gap:6px;width:100%;border:0;border-radius:0;padding:3px 12px 3px 18px;text-align:left;font-size:13px}
 .file.is-selected{background:var(--selected)}
@@ -41,6 +42,9 @@ input[type=checkbox]{accent-color:var(--accent);margin:0}
 .file .dir{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:12px}
 .file .stat{display:flex;gap:4px;font:11px var(--code)}
 .file .badge{width:12px;text-align:center;font:600 12px var(--code)}
+.file .agent{flex:none;width:8px;margin-left:-11px;color:var(--accent);font-size:8px;line-height:1}
+.file:not(.is-agent) .agent{visibility:hidden}
+.agent-tag{padding:0 6px;border:1px solid var(--accent);border-radius:8px;color:var(--accent);font:11px system-ui,sans-serif}
 .status-A .name,.status-A .badge{color:var(--added)}
 .status-M .name,.status-M .badge,.status-T .name,.status-T .badge{color:var(--modified)}
 .status-D .name,.status-D .badge{color:var(--deleted)}.status-D .name{text-decoration:line-through}

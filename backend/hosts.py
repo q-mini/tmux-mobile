@@ -113,12 +113,13 @@ class Host:
             raise web.HTTPConflict(text='화면이 종료되었거나 입력할 수 없는 상태예요. 목록을 새로고침해 주세요.')
         return output, error, process.returncode
 
-    async def conversation(self, pane, before='', known='', media=''):
-        argv, data = self.script(TRANSCRIPT_READER,json.dumps({'pane': pane, 'before': before, 'known': known, 'media': media}).encode())
+    async def conversation(self, pane, before='', known='', media='', edits=None):
+        request = {'pane': pane, 'before': before, 'known': known, 'media': media, **({'edits': edits} if edits is not None else {})}
+        argv, data = self.script(TRANSCRIPT_READER, json.dumps(request).encode())
         process = await asyncio.create_subprocess_exec(*argv,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
-            output, _ = await asyncio.wait_for(process.communicate(data), timeout=20 if media else 8)
+            output, _ = await asyncio.wait_for(process.communicate(data), timeout=20 if media or edits is not None else 8)
         except BaseException:
             if process.returncode is None:
                 process.kill()

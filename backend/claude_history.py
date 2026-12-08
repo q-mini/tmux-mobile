@@ -3,8 +3,10 @@
 This module also runs over the configured host's SSH connection using stdlib only.
 """
 import base64
+from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -847,8 +849,94 @@ def read_conversation(pane, before='', known='', home=None, proc=None, media='')
             'has_more': cursor > 0, 'reset': reset}
 
 
+EDIT_MARKERS = {'claude': (b'"filePath"', b'"notebook_path"'), 'codex': (b'"FileChange"', b'"patch_apply_end"')}
+
+
+def stamp(value):
+    try:
+        return datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return 0
+
+
+def tail_since(path, since, limit=MAX_RECORD_BYTES, step=PAGE_BYTES):
+    """The end of an append-only log, back to the first record older than since."""
+    with path.open('rb') as stream:
+        end = start = stream.seek(0, 2)
+        chunks = []
+        while start and end - start < limit:
+            size = min(step, start)
+            start -= size
+            stream.seek(start)
+            chunks.append(stream.read(size))
+            older = re.search(rb'\n[^\n]*?"timestamp":\s*"([^"]+)"', chunks[-1])
+            if older and stamp(older[1].decode(errors='replace')) < since:
+                break
+    data = b''.join(reversed(chunks))
+    return data[data.find(b'\n') + 1:] if start else data
+
+
+def edited_paths(path, since, source):
+    """Files the agent changed through its edit tools at or after since."""
+    paths = set()
+    for line in tail_since(path, since).splitlines():
+        if not any(marker in line for marker in EDIT_MARKERS[source]):
+            continue
+        try:
+            record = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(record, dict) or stamp(record.get('timestamp')) < since:
+            continue
+        if source == 'claude':
+            # Edit, MultiEdit and Write results carry a patch or write type; Read results do not.
+            result = record.get('toolUseResult')
+            if isinstance(result, dict):
+                name = result.get('filePath') if 'structuredPatch' in result or result.get('type') in {'create', 'update'} else result.get('notebook_path')
+                if isinstance(name, str):
+                    paths.add(name)
+            continue
+        payload = record.get('payload') if isinstance(record.get('payload'), dict) else {}
+        item = payload.get('item') if isinstance(payload.get('item'), dict) else payload
+        applied = item.get('status') == 'completed' if item.get('type') == 'FileChange' else item.get('type') == 'patch_apply_end' and item.get('success') is True
+        if applied and isinstance(item.get('changes'), dict):
+            for name, change in item['changes'].items():
+                paths.add(name)
+                if isinstance(change, dict) and isinstance(change.get('move_path'), str):
+                    paths.add(change['move_path'])
+    return paths
+
+
+def read_edits(pane, since, home=None, proc=None):
+    """Real paths the pane's Claude or Codex changed with its edit tools since a time.
+
+    Shell commands are not included: their records hold a command, not a file list.
+    """
+    home, proc, since = Path(home or Path.home()), Path(proc or '/proc'), float(since)
+    selected, source = session_file(pane, home, proc), 'claude'
+    if selected is None:
+        usage = codex_usage(pane, home, proc, include_source=True)
+        if usage is None:
+            return {'source': None, 'paths': []}
+        selected, source = (usage['_path'], usage['session_id']), 'codex'
+    path, session = selected
+    logs = [path] + (sorted((path.parent / session / 'subagents').glob('*.jsonl')) if source == 'claude' else [])
+    paths = set()
+    for log in logs:
+        if log.is_file():
+            paths |= edited_paths(log, since, source)
+    cwd = Path(pane.get('path') or '/')
+    return {'source': source, 'paths': sorted({os.path.realpath(str(cwd / name)) for name in paths})}
+
+
 if __name__ == '__main__':
     request = json.load(sys.stdin)
+    if 'edits' in request:
+        try:
+            print(json.dumps(read_edits(request['pane'], request['edits']), ensure_ascii=False))
+        except (ValueError, OSError, TypeError):
+            print(json.dumps({'source': None, 'paths': []}))
+        sys.exit()
     try:
         print(json.dumps(read_conversation(request['pane'], request.get('before', ''), request.get('known', ''), media=request.get('media', '')), ensure_ascii=False))
     except (ValueError, OSError) as error:

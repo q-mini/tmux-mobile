@@ -118,6 +118,10 @@ class FleetWorkspace:
                 media['url'] = '/api/panes/' + quote(pid, safe='') + '/media?ref=' + quote(media['ref'], safe='')
         return result
 
+    async def edits(self, pid, since):
+        host, raw = self.resolve(pid, '%')
+        return await self.backends[host.id].edits(raw, since)
+
     async def media(self, pid, ref):
         host, raw = self.resolve(pid, '%')
         pane = await self.backends[host.id].pane(raw)

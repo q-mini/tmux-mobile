@@ -2,8 +2,9 @@
 
 Starting a tracking copies the folder into a private git object store. Later
 snapshots are compared with that copy, so edits by any program appear,
-including shell edits. The user's own repository, index, hooks and attribute
-filters are never used, and nothing outside the private store is written.
+including shell edits. Each chat keeps its own starting point in the folder's
+store. The user's own repository, index, hooks and attribute filters are never
+used, and nothing outside the private store is written.
 """
 from contextlib import contextmanager
 import fcntl
@@ -72,6 +73,13 @@ def folder(raw, top=False):
     return path
 
 
+def conversation(options):
+    value = options.get('chat', '')
+    if not isinstance(value, str) or len(value) > 200 or '\0' in value:
+        raise Failure('추적할 채팅을 확인해 주세요.')
+    return value
+
+
 def location(root):
     return DATA / hashlib.sha256(os.fsencode(str(root))).hexdigest()[:32]
 
@@ -88,9 +96,16 @@ def locked(store):
 def load(store):
     try:
         state = json.loads((store / 'state.json').read_text())
-        return state if isinstance(state, dict) and OBJECT.fullmatch(state.get('tree', '')) else None
     except (OSError, ValueError):
         return None
+    if not isinstance(state, dict):
+        return None
+    if 'bases' not in state:
+        # A tracking from before per-chat starting points belongs to the window without a chat.
+        state = {'root': state.get('root'), 'bases': {'': state}}
+    bases = state['bases'] if isinstance(state['bases'], dict) else {}
+    state['bases'] = {chat: base for chat, base in bases.items() if isinstance(base, dict) and OBJECT.fullmatch(str(base.get('tree', '')))}
+    return state
 
 
 def save(store, state):
@@ -114,7 +129,7 @@ def snapshot(store, root, first=False):
             stale.unlink()
     except OSError:
         pass
-    cached =[path for path in git(store, root, 'ls-files', '-z', '--cached').split(b'\0') if path]
+    cached = [path for path in git(store, root, 'ls-files', '-z', '--cached').split(b'\0') if path]
     others = [path for path in git(store, root, 'ls-files', '-z', '--others', '--exclude-standard').split(b'\0')
               if path and not path.endswith(b'/')]  # a trailing slash marks a nested repository
     if len(cached) + len(others) > COUNT_LIMIT:
@@ -151,14 +166,14 @@ def snapshot(store, root, first=False):
     return git(store, root, 'write-tree').decode().strip(), meta, times
 
 
-def changes(store, root, state, tree, meta, times):
+def changes(store, root, base, tree, meta, times):
     entries = {}
-    raw = git(store, root, 'diff-tree', '-r', '-z', '--no-renames', state['tree'], tree).split(b'\0')
+    raw = git(store, root, 'diff-tree', '-r', '-z', '--no-renames', base['tree'], tree).split(b'\0')
     for index in range(0, len(raw) - 1, 2):
         head, name = raw[index].decode(), raw[index + 1].decode(errors='replace')
         old_mode, new_mode, old, new, status = head.lstrip(':').split(' ')
         entries[name] = {'path': name, 'status': status[0], 'old': old, 'new': new, 'added': 0, 'deleted': 0}
-    for record in git(store, root, 'diff-tree', '-r', '-z', '--no-renames', '--numstat', state['tree'], tree).split(b'\0'):
+    for record in git(store, root, 'diff-tree', '-r', '-z', '--no-renames', '--numstat', base['tree'], tree).split(b'\0'):
         if record.count(b'\t') >= 2:
             added, deleted, name = record.decode(errors='replace').split('\t', 2)
             entry = entries.get(name)
@@ -167,7 +182,7 @@ def changes(store, root, state, tree, meta, times):
             elif entry:
                 entry['added'], entry['deleted'] = int(added), int(deleted)
     # Large or unreadable files never enter the private store; compare them by size and time.
-    before = state.get('meta', {})
+    before = base.get('meta') or {}
     for name in set(before) | set(meta):
         entry = entries.get(name)
         if name in before and name in meta and before[name] == meta[name] and not entry:
@@ -183,91 +198,104 @@ def changes(store, root, state, tree, meta, times):
     return sorted(entries.values(), key=lambda entry: entry['path'])
 
 
-def report(store, root, state, tree, files):
+def report(root, base, tree, files):
     shown = files[:LIST_LIMIT]
-    return {'tracking': True, 'root': str(root), 'started': state['started'], 'tree': tree, 'files': shown,
+    return {'tracking': True, 'root': str(root), 'started': base['started'], 'tree': tree, 'files': shown,
             'omitted': len(files) - len(shown), 'added': sum(entry['added'] for entry in files if 'added' in entry),
             'deleted': sum(entry['deleted'] for entry in files if 'deleted' in entry)}
 
 
 def sweep(current):
-    for state in DATA.glob('*/state.json'):
-        store = state.parent
-        try:
-            if store != current and time.time() - json.loads(state.read_text()).get('used', 0) > STALE:
-                shutil.rmtree(str(store), ignore_errors=True)
-        except (OSError, ValueError, AttributeError):
-            continue
+    for path in DATA.glob('*/state.json'):
+        state = load(path.parent)
+        if path.parent != current and state and all(time.time() - (base.get('used') or 0) > STALE for base in state['bases'].values()):
+            shutil.rmtree(str(path.parent), ignore_errors=True)
+
+
+def create(store, root):
+    shutil.rmtree(str(store), ignore_errors=True)
+    store.mkdir(mode=0o700)
+    git(store, root, 'init', '-q', '--template=')
+    info = store / '.git/info'
+    info.mkdir(exist_ok=True)
+    (info / 'attributes').write_text('* !filter !diff !merge !text !eol !ident !working-tree-encoding\n')
+    rules = list(EXCLUDE)
+    if root == DATA or root in DATA.parents:
+        rules.append(pattern(str(DATA.relative_to(root))) if root != DATA else '/*')
+    (info / 'exclude').write_text('\n'.join(rules) + '\n')
 
 
 def start(options, reset=False):
-    root = folder(options.get('path'), top=True)
+    root, chat = folder(options.get('path'), top=True), conversation(options)
     store = location(root)
     with locked(store):
         sweep(store)
         state = load(store)
-        if state and not reset:
-            return status_locked(store, root, state)
-        shutil.rmtree(str(store), ignore_errors=True)
-        store.mkdir(mode=0o700)
+        if state and chat in state['bases'] and not reset:
+            return status_locked(store, root, state, chat)
+        first = not state
         try:
-            git(store, root, 'init', '-q', '--template=')
-            info = store / '.git/info'
-            info.mkdir(exist_ok=True)
-            (info / 'attributes').write_text('* !filter !diff !merge !text !eol !ident !working-tree-encoding\n')
-            rules = list(EXCLUDE)
-            if root == DATA or root in DATA.parents:
-                rules.append(pattern(str(DATA.relative_to(root))) if root != DATA else '/*')
-            (info / 'exclude').write_text('\n'.join(rules) + '\n')
-            tree, meta, times = snapshot(store, root, first=True)
+            if first:
+                create(store, root)
+                state = {'root': str(root), 'bases': {}}
+            tree, meta, times = snapshot(store, root, first=first)
         except BaseException:
-            shutil.rmtree(str(store), ignore_errors=True)
+            if first:
+                shutil.rmtree(str(store), ignore_errors=True)
             raise
-        state = {'root': str(root), 'tree': tree, 'meta': meta, 'started': time.time(), 'used': time.time()}
+        base = state['bases'][chat] = {'tree': tree, 'meta': meta, 'started': time.time(), 'used': time.time()}
         save(store, state)
-        return report(store, root, state, tree, [])
+        return report(root, base, tree, [])
 
 
-def status_locked(store, root, state):
+def status_locked(store, root, state, chat):
+    base = state['bases'][chat]
     tree, meta, times = snapshot(store, root)
-    files = changes(store, root, state, tree, meta, times)
-    if time.time() - state.get('used', 0) > 600:
-        state['used'] = time.time()
+    files = changes(store, root, base, tree, meta, times)
+    if time.time() - (base.get('used') or 0) > 600:
+        base['used'] = time.time()
         save(store, state)
-    return report(store, root, state, tree, files)
+    return report(root, base, tree, files)
 
 
 def status(options):
-    root = folder(options.get('root'))
+    root, chat = folder(options.get('root')), conversation(options)
     store = location(root)
     with locked(store):
         state = load(store)
-        return status_locked(store, root, state) if state else {'tracking': False, 'root': str(root)}
+        return status_locked(store, root, state, chat) if state and chat in state['bases'] else {'tracking': False, 'root': str(root)}
 
 
 def stop(options):
-    root = folder(options.get('root'))
+    root, chat = folder(options.get('root')), conversation(options)
     store = location(root)
     with locked(store):
-        shutil.rmtree(str(store), ignore_errors=True)
+        state = load(store)
+        if state:
+            state['bases'].pop(chat, None)
+        if state and state['bases']:
+            save(store, state)
+        else:
+            shutil.rmtree(str(store), ignore_errors=True)
     return {'tracking': False, 'root': str(root)}
 
 
 def difference(options):
-    root = folder(options.get('root'))
+    root, chat = folder(options.get('root')), conversation(options)
     store = location(root)
     state = load(store)
+    base = state and state['bases'].get(chat)
     tree, name, blob, previous = (options.get(key, '') for key in ['tree', 'file', 'blob', 'previous'])
-    if not state:
+    if not base:
         raise Failure('변경 추적이 꺼져 있어요.', 409)
     if not isinstance(name, str) or not name or '\0' in name or len(name) > 4096 or not OBJECT.fullmatch(str(tree)):
         raise Failure('비교할 파일을 확인해 주세요.')
     # Full context lets the window show the whole file; very large patches fall back to nearby lines.
     partial = False
-    text = git(store, root, 'diff-tree', '-p', '--no-renames', '--no-color', '-U1000000', state['tree'], tree, '--', name)
+    text = git(store, root, 'diff-tree', '-p', '--no-renames', '--no-color', '-U1000000', base['tree'], tree, '--', name)
     if len(text) > DIFF_LIMIT:
         partial = True
-        text = git(store, root, 'diff-tree', '-p', '--no-renames', '--no-color', '-U5', state['tree'], tree, '--', name)[:DIFF_LIMIT]
+        text = git(store, root, 'diff-tree', '-p', '--no-renames', '--no-color', '-U5', base['tree'], tree, '--', name)[:DIFF_LIMIT]
     recent = []
     if OBJECT.fullmatch(str(blob)) and OBJECT.fullmatch(str(previous)) and blob != previous:
         # The lines that changed since the window last saw this file.
