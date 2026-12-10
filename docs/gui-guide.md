@@ -260,6 +260,16 @@ Account settings support ID/password changes, recovery-code replacement and acco
 Passwords are not saved. A reachable port or an open setup form is not an authenticated connection. A failed server does not discard other servers or drafts. No real remote login was attempted for these captures.
 
 
+## 19. Track what an agent changed
+
+1. Click the tracking button in a workspace's title bar. A separate window opens for that chat and takes a snapshot of its folder; inside a git repository it covers the whole repository.
+2. Edited, added and deleted files appear on the left with their line counts and the time they changed. A dot marks files the agent changed with its own edit tools; shell edits stay unmarked.
+3. Select a file to compare it with its starting state, side by side or in one column. Diffs are colored by language: Tcl, Python, C/C++, shell, Verilog and JavaScript.
+4. Turn on **Follow live** to jump to each newly changed line. **Reset base** makes the current state the new starting point, and **Stop tracking** clears the record.
+5. **Change folder** browses the server like the file view. **Track this folder** starts a separate record that covers only the files inside it.
+
+![Open change tracking, read a colored diff and choose the tracked folder](demos/changes.gif)
+
 ## Reproduce the walkthrough GIFs
 
 ```bash

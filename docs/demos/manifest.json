@@ -16,6 +16,9 @@
     "08-keyboard.png",
     "09-skills.png",
     "10-model.png",
+    "57-change-tracking.png",
+    "58-change-colors.png",
+    "59-change-folder.png",
     "11-file-tree.png",
     "12-file-preview.png",
     "32-file-editor.png",
@@ -95,6 +98,11 @@
     "detach.gif": [
       "37",
       "42"
+    ],
+    "changes.gif": [
+      "57",
+      "58",
+      "59"
     ],
     "files.gif": [
       "11",

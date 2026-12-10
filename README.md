@@ -4,11 +4,11 @@ Use the tmux sessions on your server from your phone or any browser.
 
 **Recent updates**
 
+- 2026-12-10: The tour GIF and the walkthrough now show change tracking.
 - 2026-12-10: Change tracking colors code by language (Tcl, Python, C/C++, shell, Verilog, JavaScript), and you can pick which folder to track.
 - 2026-12-10: The changed-file list shows when each file changed, sorts by newest or by name, and can be resized.
 - 2026-12-08: A live change tracking window shows what an agent changed since the chat started.
 - 2026-12-07: The reader width is adjustable in settings.
-- 2026-12-01: Claude, Codex and vim prompts can be answered from the reader.
 
 - See what Claude Code or Codex is doing in a session and reply to it.
 - Type into the real terminal when you need to.
@@ -114,6 +114,7 @@ Each section of the [walkthrough](docs/gui-guide.md) lists the steps, then shows
 | [Input](docs/gui-guide.md#6-compose-messages-and-use-the-keyboard) | Send/newline, IME, immediate keyboard keys and saved drafts |
 | [Split workspaces](docs/gui-guide.md#7-split-workspaces-side-by-side-or-topbottom) | Split menu or drag a session onto an edge, phone halves, divider resizing |
 | [Detach / Return](docs/gui-guide.md#8-detach-and-return-a-workspace) | Separate windows, popup permission, returning to the workspace |
+| [Change tracking](docs/gui-guide.md#19-track-what-an-agent-changed) | Files the agent changed since the chat started, colored diffs, live follow, choosing the tracked folder |
 | [Files](docs/gui-guide.md#11-browse-and-preview-server-files) | Tree, search, code/images/documents, editing, download and file-window splits |
 | [Office and Hangul documents](docs/gui-guide.md#office-and-hangul-documents) | `.docx`, `.hwp`/`.hwpx` as white pages, `.xlsx` sheets and `.pptx` slides without Office installed |
 | [Uploads / Trash](docs/gui-guide.md#13-upload-files-into-a-chosen-folder) | Folder destinations, drops, choosing the Trash folder, seven-day restore |

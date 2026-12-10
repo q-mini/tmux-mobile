@@ -78,6 +78,10 @@ class GuideFleet(FleetWorkspace):
                 'status_lines': [source.title()+' · Demo model · Context 76% remaining'],
                 'messages': messages}
 
+    async def edits(self, pid, since):
+        # The change tracking scene marks main.py as edited by the demo agent.
+        return {'source': 'claude', 'paths': [os.path.realpath(self.home.parent/'demo-project/src/main.py')]}
+
     async def agent_state(self, pid):
         return {'agent': 'claude' if int(pid.lstrip('%')) % 2 else 'codex', 'modes': [], 'account': {'supported': False}}
 
@@ -121,6 +125,8 @@ async def main():
         home = directory/'demo-home';home.mkdir()
         project = directory/'demo-project';(project/'src').mkdir(parents=True);(project/'results').mkdir()
         (project/'src/main.py').write_text('from pathlib import Path\n\ndef summarize(values):\n    # A fictional project for the installation guide.\n    return {"count": len(values), "total": sum(values)}\n\nprint(summarize([2, 4, 6]))\n')
+        (project/'flow').mkdir()
+        (project/'flow/place.tcl').write_text('# Fictional placement step for the guide\nset util 0.60\nplace_design -effort medium\nreport_timing -max_paths 5 > reports/timing.rpt\n')
         (project/'README.md').write_text('# Demo project\n\nDocumentation-only sample files.\n')
         (project/'results/report.md').write_text('# Test results\n\n| Check | Result |\n|---|---|\n| Input validation | Pass |\n| Unit tests | 12 passed |\n')
         image = Image.new('RGB', (640, 320), '#15191e');draw=ImageDraw.Draw(image)
@@ -148,8 +154,9 @@ async def main():
         state = directory/'state';state.mkdir()
         (state/'hosts.json').write_text(json.dumps({'hosts':[{'id':'local','name':'Local','local':True,'user':'demo'}]}))
         # Only worker subprocesses get this demo home. The agent's HOME is untouched.
-        original_reader = file_browser.READER
+        original_reader, original_tracker = file_browser.READER, file_browser.TRACKER
         file_browser.READER = original_reader.replace('Path.home()', 'Path('+repr(str(home))+')').replace("__import__('socket').gethostname()", "'demo-host'")
+        file_browser.TRACKER = original_tracker.replace('Path.home()', 'Path('+repr(str(home))+')')
         settings = Settings(state=state, key=secrets.token_urlsafe(32), accounts_path=state/'accounts.sqlite3', watch_questions=False)
         app = make_app(settings)
         fleet = GuideFleet(home, terminal, str(wrapper));app[WORKSPACE]=fleet
@@ -182,7 +189,7 @@ async def main():
                 status=await builder.wait()
             return status
         finally:
-            await runner.cleanup();file_browser.READER=original_reader
+            await runner.cleanup();file_browser.READER,file_browser.TRACKER=original_reader,original_tracker
             # These are only the receiver processes created by this guide's socket.
             process=await asyncio.create_subprocess_exec(str(wrapper),'list-panes','-a','-F','#{pane_id}',stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
             output,_=await process.communicate()
