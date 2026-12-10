@@ -269,15 +269,3 @@ Passwords are not saved. A reachable port or an open setup form is not an authen
 5. **Change folder** browses the server like the file view. **Track this folder** starts a separate record that covers only the files inside it.
 
 ![Open change tracking, read a colored diff and choose the tracked folder](demos/changes.gif)
-
-## Reproduce the walkthrough GIFs
-
-```bash
-npm ci
-npx playwright install chromium
-.venv/bin/python -u scripts/capture_guide.py
-```
-
-This creates a disposable local app, account DB, files and isolated tmux server. It verifies default English, remembered Korean, outside-menu dismissal across frames, eight-second banners, upward swipe, compact image controls and actual terminal resizing. Chromium's screencast saves a lossless frame whenever the page changes; each scene's clip runs from the start of its action to its result. The builder resamples clips at a steady frame rate, fast-forwards long waits, zooms into dialogs and cross-fades between scenes. Scene titles and captions live in `scripts/guide-scenes.json`.
-
-It writes the short tour, the complete recording and the per-section GIFs to `demos/`. Raw frames and recovery-code displays are temporary; recordings hide recovery codes and never show password fields. The guide removes its temporary processes, frames and data after encoding. Phone captures use browser emulation rather than a physical iOS keyboard.
