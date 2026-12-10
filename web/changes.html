@@ -6,18 +6,19 @@
   <meta name="theme-color" content="#080808">
   <meta name="color-scheme" content="dark">
   <title>변경 추적 · Q tmux</title>
-  <script src="/static/js/i18n-en.js?v=20261208-chats1"></script>
+  <script src="/static/js/i18n-en.js?v=20261209-folder1"></script>
   <script src="/static/js/i18n.js?v=20261124-default-en1"></script>
   <script defer src="/static/js/i18n-boot.js?v=20261123-account1"></script>
   <link rel="icon" href="/static/assets/icon.svg?v=blue-q1" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/changes.css?v=20261208-chats1">
+  <link rel="stylesheet" href="/static/css/changes.css?v=20261209-folder1">
   <script src="/static/js/theme.js?v=20261123-account1"></script>
-  <script defer src="/static/js/changes.js?v=20261208-chats1"></script>
+  <script defer src="/static/js/syntax.js?v=20261209-syntax1"></script>
+  <script defer src="/static/js/changes.js?v=20261209-folder1"></script>
 </head>
 <body data-ui-app="tmux">
   <header class="changes-bar">
     <div class="changes-title"><span class="changes-mark">Q</span><strong>변경 추적</strong><span id="changes-host" class="changes-chip" data-user-content></span><span id="changes-chat" class="changes-chip" data-user-content hidden></span></div>
-    <div class="changes-folder"><span id="changes-root" data-user-content></span><span id="changes-since"></span></div>
+    <div class="changes-folder"><span id="changes-root" data-user-content></span><span id="changes-since"></span><button id="changes-pick" type="button" title="추적할 폴더를 골라 새로 추적해요">폴더 바꾸기</button></div>
     <div class="changes-live"><i id="changes-light"></i><span id="changes-state" role="status">추적 준비 중…</span></div>
     <label class="changes-sync" title="파일이 바뀌면 그 파일과 방금 바뀐 줄로 바로 이동해요"><input id="changes-sync" type="checkbox"><span>실시간 따라가기</span></label>
     <button id="changes-reset" type="button" title="지금 상태를 새 비교 기준으로 삼아요">기준 다시 잡기</button>
@@ -25,9 +26,10 @@
   </header>
   <main class="changes-main">
     <aside class="changes-list" aria-label="바뀐 파일">
-      <div class="changes-list-heading"><strong>바뀐 파일</strong><span id="changes-count"></span><span id="changes-agent" hidden></span><span id="changes-total"></span></div>
+      <div class="changes-list-heading"><strong>바뀐 파일</strong><span id="changes-count"></span><span id="changes-agent" hidden></span><span id="changes-total"></span><button id="changes-order" type="button" hidden></button></div>
       <div id="changes-files" role="listbox" aria-label="바뀐 파일 목록" data-user-content></div>
       <p id="changes-empty" class="changes-empty" hidden>아직 바뀐 파일이 없어요. 에이전트가 파일을 고치면 여기에 바로 나타나요.</p>
+      <div id="changes-resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="목록 폭 조절" title="끌어서 목록 폭을 조절해요. 두 번 누르면 원래 폭으로 돌아가요."></div>
     </aside>
     <section class="changes-diff" aria-label="변경 비교">
       <div class="changes-diff-heading">
@@ -39,5 +41,21 @@
       <div id="changes-view" data-user-content></div>
     </section>
   </main>
+  <dialog id="changes-picker" aria-labelledby="changes-picker-title">
+    <form method="dialog" class="picker-head"><strong id="changes-picker-title">추적할 폴더 고르기</strong><button type="submit" aria-label="닫기">×</button></form>
+    <div class="picker-tools">
+      <button id="picker-up" type="button" title="상위 폴더">↑</button>
+      <button id="picker-home" type="button">홈</button>
+      <button id="picker-current" type="button" title="지금 추적 중인 폴더로 돌아가요">지금 폴더</button>
+      <label class="changes-option"><input id="picker-hidden" type="checkbox"><span>숨김 파일</span></label>
+    </div>
+    <form id="picker-path" class="picker-path"><input id="picker-input" aria-label="폴더 경로" autocomplete="off" spellcheck="false" data-user-content><button type="submit">이동</button></form>
+    <p id="picker-status" class="picker-status" role="status"></p>
+    <div id="picker-list" class="picker-list" role="list" aria-label="폴더 안의 파일과 폴더" data-user-content></div>
+    <div class="picker-foot">
+      <span class="picker-note">고른 폴더 안의 파일만 처음 상태와 비교해요.</span>
+      <button id="picker-choose" type="button" class="primary">이 폴더 추적</button>
+    </div>
+  </dialog>
 </body>
 </html>

@@ -853,7 +853,7 @@ async def changes_post(request):
         body = None
     if not isinstance(body, dict) or body.get('action') not in {'start', 'reset', 'stop'}:
         raise web.HTTPBadRequest(text='변경 추적 요청을 확인해 주세요.')
-    return web.json_response(await request.app[FILES].track(body.get('host'), {key: body.get(key, '') for key in ['action', 'path', 'root', 'chat']}))
+    return web.json_response(await request.app[FILES].track(body.get('host'), {key: body.get(key, '') for key in ['action', 'path', 'root', 'chat', 'exact']}))
 
 
 async def navigation_update(request):

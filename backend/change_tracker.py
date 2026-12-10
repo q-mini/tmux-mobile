@@ -226,7 +226,8 @@ def create(store, root):
 
 
 def start(options, reset=False):
-    root, chat = folder(options.get('path'), top=True), conversation(options)
+    # A folder the user picked by hand is tracked as chosen; the pane's folder widens to its repository.
+    root, chat = folder(options.get('path'), top=not options.get('exact')), conversation(options)
     store = location(root)
     with locked(store):
         sweep(store)
