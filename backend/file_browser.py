@@ -142,7 +142,8 @@ class FileBrowser:
                         process.kill()
                         await process.wait()
 
-    async def execute(self, host, options, code=READER, timeout=None):
+    async def execute(self, host, options, code=None, timeout=None):
+        code = code or READER  # looked up per call, so a patched module script takes effect
         data = json.dumps(options).encode()
         argv, data = ([sys.executable, '-c', code], data) if host.local else host.script(code, data)
         process = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE,
