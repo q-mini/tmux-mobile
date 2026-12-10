@@ -2,6 +2,14 @@
 
 Use the tmux sessions on your server from your phone or any browser.
 
+**Recent updates**
+
+- 2026-12-10: Change tracking colors code by language (Tcl, Python, C/C++, shell, Verilog, JavaScript), and you can pick which folder to track.
+- 2026-12-10: The changed-file list shows when each file changed, sorts by newest or by name, and can be resized.
+- 2026-12-08: A live change tracking window shows what an agent changed since the chat started.
+- 2026-12-07: The reader width is adjustable in settings.
+- 2026-12-01: Claude, Codex and vim prompts can be answered from the reader.
+
 - See what Claude Code or Codex is doing in a session and reply to it.
 - Type into the real terminal when you need to.
 - Browse, edit and upload files on the server. Word, Hangul and PowerPoint files open right in the browser.
